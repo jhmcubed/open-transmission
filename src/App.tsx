@@ -52,9 +52,13 @@ export default function App({ get = fetch }: { get?: typeof fetch }) {
 
   if (state.kind === "ready") return <TransmissionView tx={state.tx} initial={state.initial} onPlace={onPlace} />;
   return (
-    <main className="soon">
+    <main className="front">
       <h1>open transmission ✼</h1>
-      <p>a ghillie song's FL Studio project, opened in the browser.</p>
+      <p>the project files behind the intercepted transmissions, declassified. every channel, every insert and every note, as it was saved, in time with the signal.</p>
+      <p className="dim plain">
+        plain language: a ghillie song's FL Studio project, opened in the browser. the song plays in time with its own arrangement; solo or mute any mixer insert, and open
+        one to see its plugins and its notes.
+      </p>
       {state.kind === "loading" && <p className="dim">receiving {state.route}…</p>}
       {state.kind === "missing" && <p className="dim">no transmission called {state.route}.</p>}
       {state.kind === "failed" && <p className="dim">{state.route} didn't come through ({state.why}). try again in a moment.</p>}
@@ -70,6 +74,7 @@ export default function App({ get = fetch }: { get?: typeof fetch }) {
       <p className="dim">
         <a href="https://github.com/jhmcubed/open-transmission">source</a> ✼ <a href="https://ghillie.wiki">ghillie.wiki</a>
       </p>
+      <p className="faint">FL Studio is Image-Line's. this isn't affiliated with Image-Line.</p>
     </main>
   );
 }

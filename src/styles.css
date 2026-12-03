@@ -8,9 +8,11 @@ a:hover, a:focus-visible { color: var(--teal); }
 button { font: inherit; color: inherit; }
 .dim { color: var(--dim); }
 
-.soon { max-width: 40rem; margin: 18vh auto 0; padding: 0 1.25rem; }
-.soon h1 { color: var(--lime); font-size: 1.5rem; font-weight: normal; margin: 0 0 1rem; }
-.soon p { margin: 0.25rem 0; }
+.front { max-width: 40rem; margin: 18vh auto 0; padding: 0 1.25rem; }
+.front h1 { color: var(--lime); font-size: 1.5rem; font-weight: normal; margin: 0 0 1rem; }
+.front p { margin: 0.25rem 0; }
+.front .plain { margin-top: 0.75rem; }
+.front .faint { color: var(--faint); font-size: 12px; margin-top: 1.5rem; }
 .list { padding: 0; list-style: none; margin: 1rem 0; }
 
 /* a transmission */

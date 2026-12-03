@@ -1,94 +1,147 @@
 # open transmission ✼
 
-**A ghillie song's FL Studio project, played in the browser.** The song's arrangement is drawn from its own `.flp`
-in time with the music. Every mixer insert can be soloed or muted from the stem FL rendered for it, and opening one
-shows its plugin chain, its notes in a piano roll and, for a drum, one hit of it alone. In ghillie's lore it's a
-transmission, declassified.
+**A ghillie song's FL Studio project, played in the browser.**
 
-**Being built.** The first transmission is déjà vu, and mud follows. déjà vu plays now at
-[open-transmission.pages.dev/deja-vu](https://open-transmission.pages.dev/deja-vu): the release, and every insert's
-own stem to solo and mute, in time with its arrangement and its mixer's meters, with any insert opened and its drums'
-hits. It will live
-at `transmission.ghillie.wiki`, linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
+Readers for FL Studio's `.flp` files already exist, for browsers and Node: dawparse, @xiaoxianthis/jsflp, ts-flp and
+FLTools among them. None of them plays one. Open transmission opens a released song's own project and plays the song
+through it. The arrangement is drawn from the `.flp` in time with the release. Every mixer insert can be soloed or
+muted, from the stem FL rendered for it, and opening one shows its plugin chain, its notes in a piano roll and, for a
+drum, one hit of it alone. The reader is ghillie's own, written for his projects and checked against every one of
+them. In ghillie's lore it's a transmission, declassified.
+
+**[open-transmission.pages.dev/deja-vu](https://open-transmission.pages.dev/deja-vu)**. Try it with
+[the kick opened](https://open-transmission.pages.dev/deja-vu?t=33.1&i=80),
+[the drums alone](https://open-transmission.pages.dev/deja-vu?t=33.1&solo=114),
+[the vocals alone](https://open-transmission.pages.dev/deja-vu?t=33.1&solo=78),
+[everything but the drums](https://open-transmission.pages.dev/deja-vu?t=33.1&mute=114) or
+[bars 33 to 40 on a loop](https://open-transmission.pages.dev/deja-vu?t=33.1&loop=33-40).
+
+![open transmission playing déjà vu from bar 33: the playhead crosses the arrangement's 25 rows of clips, with notes and waveforms inside them, and the mixer's meters move; insert 80, the kick, is opened, showing its chain and a piano roll of its notes; then it's soloed, the line above the arrangement changes to "the stems: soloed kick" and every other insert in the mixer goes quiet](docs/open-transmission.webp)
+
+**Status:** déjà vu is the first transmission, and mud follows. It's tested in Edge and Chrome (the codec's seams in
+Firefox too); Safari and iOS haven't been tried yet.
+
+## What it shows
+
+- **The arrangement,** across the top: FL's playlist as it's saved, a lane for each track under a ruler in bars and
+  beats. A pattern clip shows its notes small inside it, an audio clip its insert's waveform and an automation clip
+  its name. The playhead follows the sound.
+- **The mixer,** below, as a tree: each insert under the one it sends its sound to, from the channels' inserts through
+  the buses to the Master, each with a meter that moves with the music and S and M buttons.
+- **An insert, opened:** its chain in slot order (plugin, vendor, on or off, mix), where it sends and how much, the
+  channels that play into it, and their notes in a piano roll under the arrangement. A drum channel has ▶ hit.
+- **What's heard:** the release, exactly as released, until anything is soloed or muted. Then the stems, every
+  insert's own, with a line saying so. Esc goes back to the release.
+- **The address keeps the place:** `/deja-vu?t=33.1&z=17-49&i=106&loop=33-40&solo=12,34&mute=5` is the playhead, the
+  bars in view, the insert opened, a loop, and what's soloed and muted. Any moment can be shared as a link.
+- **The keys:** space plays and pauses, the arrows seek, `l` loops the selection in whole bars, `s` and `m` solo and
+  mute the insert opened, and `?` lists the rest.
 
 ## How it's built
 
 - **The decoder** ([`src/flp`](src/flp)). An `.flp` is FL Studio's own binary format, undocumented, and it changes
-  between versions. The reader here is a TypeScript port of the one ghillie's tools use, and it reads all 5,395 of the
-  projects on ghillie's computer the same way, across FL 20, 24 and 2026. It reads channels, patterns and notes, the
-  playlist's clips (whose size changed in FL 21 and again in FL 2026), track names and colours, and the mixer
-  (inserts, effect slots, routing and send levels). It has no dependencies, so it runs in Node and in a browser worker.
+  between versions. This reader is a TypeScript port of the one ghillie's tools use (below), with no dependencies, so
+  it runs in Node and in a browser worker. It reads channels, patterns and notes, the playlist's clips, track names
+  and colours, and the mixer: inserts, effect slots, routing and send levels.
 - **Making a transmission** ([`tools/transmit`](tools/transmit)). From a song's project, the stems FL rendered for it
   and its release, transmit makes the files the page plays. It checks each step before the next: the stems against
   the project's inserts, their sum against FL's own render, and the release lined up within 10 ms. Then it sets fair
-  levels, cuts every track into segments on bar lines and encodes them, and writes `song.json` (the arrangement,
-  notes and mixer, with no paths and no plugin state) and `manifest.json`. Each stem's waveform is scaled to its own
-  loudest point (the scale is in the file), so a quiet one, like déjà vu's outside ambience at −64 dBFS, still shows
-  its shape. Given the folder ghillie's drum kit rendered for the project, it adds each drum channel's hit: one take
-  of it through its own insert, after its fader, taken only where the kit's channels are the song's by name. Names can
-  be changed for the page (the config's `rename`), and a name changed is then checked to be gone from every file, as
-  paths from the computer that made it and street addresses are. `npm run transmit -- --config <song.json>` makes
-  one, and `npm run upload` puts every one made on the media site.
-- **The page** ([`src/views`](src/views)). A transmission opens at its own address, such as `/deja-vu`. Across the
-  top is the arrangement: a lane for each playlist track, under a ruler in bars and beats. A pattern clip shows its
-  notes small inside it, and an audio clip shows its insert's waveform. Below is the mixer as a tree, each insert
-  under the one it sends its sound to. Opening an insert shows its chain, its sends, the channels that play into it,
-  and their notes in a piano roll. Where you are is kept in the address (`/deja-vu?t=33.1&z=17-49&i=106` is the
-  playhead, the bars in view and the insert opened; `&loop=33-40` loops bars 33 to 40), so any moment can be shared
-  as a link. déjà vu has 82 rows and 97 inserts. Its arrangement is drawn 90–217 ms after its address opens, and a
-  wheel step takes a median of 0.5 ms to zoom and 0.3 ms to pan, with no frame slower than 60 fps (headless Edge).
+  levels, cuts every track into segments on bar lines and encodes them (Opus), and writes `song.json` (the
+  arrangement, notes and mixer, with no paths and no plugin state) and `manifest.json`. Each stem's waveform is scaled
+  to its own loudest point (the scale is in the file), so a quiet one, like déjà vu's outside ambience at −64 dBFS,
+  still shows its shape. Given the folder ghillie's drum kit rendered for the project, it adds each drum channel's
+  hit: one take of it through its own insert, after its fader, taken only where the kit's channels are the song's by
+  name. Names can be changed for the page (the config's `rename`), and a name changed is then checked to be gone from
+  every file, as paths from the computer that made it and street addresses are. `npm run transmit -- --config
+  <song.json>` makes one, and `npm run upload` puts every one made on the media site.
+- **The page** ([`src/views`](src/views)). A transmission opens at its own address, and only the arrangement, the
+  mixer and the waveforms in view are fetched to draw it. The timeline's store holds the playhead and the view, and
+  moving either redraws canvases without a React render.
 - **The sound on one clock** ([`src/audio`](src/audio)). The release plays in segments cut on bar lines, each with a
   quarter second of overlap, scheduled on one Web Audio clock two seconds ahead and fetched fifteen ahead. Each seam
   is a 5 ms crossfade in the middle of the overlap. Where this browser's decoder puts audio early or late is measured
   once from a calibration click, and corrected. Only the audio around the playhead stays decoded. The playhead is
   drawn each frame from the time the speakers are playing (the output's own timestamp), straight into the timeline's
-  store, so nothing re-renders while it plays. A seek, a pause or a loop's end fades over 10 ms. A press on the
-  playlist holds the playhead silent and plays on from where it's let go. The mixer's meters read each stem's level,
-  measured 30 times a second by transmit, at the time being heard. The volume slider's top plays the release exactly
-  as released, and the page keeps where you leave it.
-  Measured on déjà vu (headless Edge, the built site, the media site): its 13 seams each line up at lag 0, and none
-  has a step bigger than the music's own around it. First sound comes 169–475 ms after a cold press (the cache
-  cleared), and 70 ms after a warm one or a seek to a decoded place (30 ms of scheduling lead plus the 40 ms of
-  output latency the browser reports); 148 ms when the place had to be fetched. Over 3 minutes of listening while
-  panning, zooming, seeking, clicking, dragging, pausing and looping: 87 pieces started, 0 late, at most 13 MB of
-  decoded audio held, no frame slower than 60 fps, and the playhead within 0.6 ms of the audio clock frame to frame
-  (p95).
-- **Solo, mute and the stems** ([`src/audio`](src/audio)). The release plays until anything is soloed or muted (S and
-  M on an insert's row, or `s` and `m` for the insert opened). Then the sound crossfades over 40 ms, on the audio
-  clock, to the stems: every insert's own, cut and scheduled like the release, with a line saying what's heard.
-  Soloing a bus solos everything that feeds it, a mute inside it still mutes, and the address keeps them
-  (`&solo=12,34&mute=5`). Esc, or clearing every S and M, goes back to the release. The stems are each insert as it
-  leaves its own fader, without the buses, the pre-master and the master chain, so at the release's loudness their
-  sum peaks far over full scale (déjà vu's at +9.4 dBTP). A lookahead limiter in the page (an AudioWorklet, 5 ms
-  ahead, reading peaks between samples 8x) holds it at −1 dBTP, before the volume. The release passes untouched, held
-  back the same 5 ms so the two stay lined up. What the limiter takes costs loudness: all of déjà vu's stems together
-  play 3.5 LU under the release (−14.1 LUFS to its −10.5). The stems load only once the mixer's been touched. Decoded
-  audio is kept to a budget: 256 MB, 128 MB on a phone, or what playing every stem at once needs if that's more (déjà
-  vu's busiest moment needs 189 MB). The least needed is let go first. A stem that's soloed but still arriving blinks
-  its ✼.
-  Measured on déjà vu (headless Edge, the built site, the media site):
-  - every stem, decoded and summed as the page plays them, correlates 0.994 with FL's own flat render, peaking at
-    lag 0;
-  - all 201 of the stems' seams play as one sound: the 117 that aren't silent line up at lag 0 (the hats' Opus
-    noise least alike, at 0.71), and no seam steps more than one segment's own sound there;
-  - the switch and the solos, rendered offline, click nowhere; the release comes out sample for sample, 5 ms later,
-    and the stems peak at −1.0 dB, between samples too (+8.3 dB without the limiter);
-  - a solo is heard 45 ms after it's pressed when its stem is decoded, and 155–206 ms when it's fetched first; the
-    switch back to the release takes 55 ms;
-  - 50 seeks in 10 s with every stem playing stay inside the budget (at most 255 of 256 MB), and leave no source
-    playing once paused;
-  - the whole song, start to end, fetches 1.6 MB of audio as the release (its 14 segments). As every stem it's
-    22.0 MB in 289 fetches: the song has 281 segment files (21.6 MB), and the budget let a few go that came back.
-    Decoded audio peaked at 254 MB. Both listens: 0 late, 0 failed.
-- **The drum hits** ([`src/views/Insert.tsx`](src/views/Insert.tsx)). An insert opened lists the channels that play
-  into it, and a drum channel among them has ▶ hit: one hit of it, alone, as it leaves that insert, played over
-  whatever plays, through the stems' limiter at the stems' level. déjà vu has 14, from its kicks to its knock, 72 KB
-  in all, fetched only when one's pressed.
-- **The timeline** is already its own package: [`jhmcubed/timeline`](https://github.com/jhmcubed/timeline), the
-  engine that came out of [Debrief](https://github.com/jhmcubed/debrief), so both use one. It's one store for the
-  playhead and the view, canvas lanes, zoom, pan and keys. Moving the playhead redraws one overlay canvas, with no React render.
-- **The stack:** React 19, TypeScript (strict), Vite, Vitest and Testing Library. GitHub Actions checks every push,
-  and Cloudflare Pages deploys `main`.
+  store. A seek, a pause or a loop's end fades over 10 ms. A press on the playlist holds the playhead silent and
+  plays on from where it's let go. The meters read each stem's level, measured 30 times a second by transmit, at the
+  time being heard. The volume slider's top plays the release exactly as released, and the page keeps where you leave
+  it.
+- **Solo, mute and the stems** ([`src/audio`](src/audio)). Anything soloed or muted crossfades the sound over 40 ms,
+  on the audio clock, to the stems: every insert's own, cut and scheduled like the release. Soloing a bus solos
+  everything that feeds it, and a mute inside it still mutes. The stems are each insert as it leaves its own fader,
+  without the buses, the pre-master and the master chain, so at the release's loudness their sum peaks far over full
+  scale (déjà vu's at +9.4 dBTP). A lookahead limiter in the page (an AudioWorklet, 5 ms ahead, reading peaks between
+  samples 8x) holds it at −1 dBTP, before the volume. The release passes untouched, held back the same 5 ms so the two
+  stay lined up. What the limiter takes costs loudness: all of déjà vu's stems together play 3.5 LU under the release
+  (−14.1 LUFS to its −10.5). The stems load only once the mixer's been touched. Decoded audio is kept to a budget:
+  256 MB, 128 MB on a phone, or what playing every stem at once needs if that's more (déjà vu's busiest moment needs
+  189 MB). The least needed is let go first. A stem that's soloed but still arriving blinks its ✼.
+- **The drum hits** ([`src/views/Insert.tsx`](src/views/Insert.tsx)). A drum channel's ▶ hit plays one hit of it,
+  alone, as it leaves its insert, over whatever plays, through the stems' limiter at the stems' level. déjà vu has 14,
+  from its kicks to its knock, 72 KB in all, fetched only when one's pressed.
+- **The timeline** is its own package: [`jhmcubed/timeline`](https://github.com/jhmcubed/timeline), the engine that
+  came out of [Debrief](https://github.com/jhmcubed/debrief), so both use one. It's one store for the playhead and
+  the view, canvas lanes, zoom, pan and keys.
+- **The stack:** React 19, TypeScript (strict), Vite, Vitest and Testing Library, Web Audio and an AudioWorklet.
+  GitHub Actions checks every push, including the built site in a headless browser, and Cloudflare Pages deploys
+  `main`. The music is served from its own Pages site and is never in this repository.
+
+## The decoder's story
+
+ghillie's tools read his projects before this existed: `tools/drum-kit/flp.py`, 669 lines of Python with no packages,
+which his drum kit uses to find every kick and piece of percussion in them and render each as a one-shot. It was written because PyFLP, which
+first worked out the format's events, can't read FL 24's mixer and runs only on Python 3.10 or older. flp.py takes
+PyFLP's event numbers and none of its code.
+
+An `.flp` is a short header and a flat list of events: an id byte and a value, whose size the id decides. What the
+events mean moves between versions. The playlist's clip records grew in FL 21 and again in FL 2026. Projects from
+FL 2025 on open with a three-byte event (172) the older ones don't have. FL 2026 numbers the mixer's tracks from 448
+instead of 128, and saves a channel's insert as event 104 instead of 22. Each was found on a project that read wrong,
+and each has a test.
+
+The port to TypeScript was checked against flp.py on every `.flp` on ghillie's computer: 5,395 projects from FL 20
+to 2026, not only the ones his own index lists. Both read the same channels, patterns, arrangements, playlist
+items, notes, clips, inserts, slots and paths from every one. The largest, 902.9 MB with its audio inside it, reads in
+326 ms. The port also reads what flp.py never needed: the names and colours of tracks, channels, patterns and inserts.
+
+Reading déjà vu closely found two things in the project itself. ghillie's own clipper, bale, sits on the pre-master's
+last slot, saved switched off (the first read missed it). And one clap goes to no insert at all, straight into the
+Master, so at first it played in every stem FL rendered. The stem renders were changed to mute such channels, and
+with it out, the 46 stems sum to FL's own render of the whole song at a correlation of 0.9996.
+
+## How fast
+
+The goals were set before any code. Measured in headless Edge on an Intel i9-14900K, against the built site and the
+media site over a home connection, except where it says Node. The ranges span every run of each.
+
+| | goal | measured |
+|---|---|---|
+| mud's project (5.8 MB) read, in Node | under 100 ms | 18 ms cold, 2.2 ms warm |
+| projects read as flp.py reads them | all of his | all 5,395 `.flp` files on his computer |
+| déjà vu's arrangement drawn, from opening its address | under 1 s | 90–217 ms |
+| a wheel step, at the median | under 2 ms | 0.3 ms panning, 0.5 ms zooming |
+| frames slower than 60 fps while panning and zooming | none | none |
+| first sound after pressing play, cold / warm | under 1 s / under 100 ms | 169–475 ms / 70 ms |
+| a solo heard, its stem decoded / fetched first | under 50 ms / under 300 ms | 45 ms / 155–206 ms |
+| every stem summed against FL's own render of the song | lag 0, correlation ≥ 0.99 | lag 0, 0.994 |
+| segments late in 3 minutes of moving about | none | none of 87 |
+| decoded audio held | 256 MB at most | 255 MB at most |
+| a whole listen downloaded, as the release / as every stem | | 1.6 MB / 22.0 MB |
+
+- **Warm** is 30 ms of scheduling lead plus the 40 ms of output latency the browser reports. A seek to a place that
+  had to be fetched starts in 148 ms.
+- **The seams:** all 13 of the release's line up at lag 0, and all 201 of the stems' play as one sound (the 117 that
+  aren't silent at lag 0; the hats' Opus noise is least alike, at 0.71). No seam steps more than the music's own
+  sound around it.
+- **No clicks:** the switch to the stems and every solo, rendered offline, click nowhere. The release comes out
+  sample for sample, 5 ms later, and the stems peak at −1.0 dB between samples too (+8.3 dB without the limiter).
+- **The 3 minutes** were scripted: panning, zooming, seeking, clicking, dragging, pausing and looping. The playhead
+  stayed within 0.6 ms of the audio clock frame to frame (p95), and at most 13 MB of audio was decoded.
+- **The budget** held through 50 seeks in 10 seconds with every stem playing, and nothing kept playing once paused.
+- **Switching to every stem at once,** live with nothing fetched yet, took 376 ms while the release played on; the
+  switch back took 55 ms.
+- **A whole listen as every stem** is 289 fetches: the song has 281 segment files (21.6 MB), and the budget let a few
+  go that came back. Decoded audio peaked at 254 MB. Both listens: 0 late, 0 failed.
 
 ## Running it
 
@@ -105,8 +158,15 @@ at `transmission.ghillie.wiki`, linked from each song's page on [ghillie.wiki](h
 ## Licence
 
 The code is MIT ([LICENSE](LICENSE)). The transmissions themselves (the songs' audio and stems, their notes and
-their arrangements' data) are © Jace Masters, all rights reserved. They're served to the page from their own site,
-[open-transmission-media.pages.dev](https://open-transmission-media.pages.dev), and are never in this repository.
+their arrangements' data) are © Jace Masters, all rights reserved, and so is the picture of déjà vu above. They're
+served to the page from their own site, [open-transmission-media.pages.dev](https://open-transmission-media.pages.dev),
+and are never in this repository.
 
-The format's event numbers were first worked out by [PyFLP](https://github.com/demberto/PyFLP) (GPL-3.0); none of
-its code is used here. FL Studio is Image-Line's, and this project isn't affiliated with Image-Line.
+## Credits
+
+The format's event numbers were first worked out by [PyFLP](https://github.com/demberto/PyFLP) (GPL-3.0); none of its
+code is used here. The timeline is [`jhmcubed/timeline`](https://github.com/jhmcubed/timeline) (MIT), shared with
+[Debrief](https://github.com/jhmcubed/debrief). The drum hits come from ghillie's drum kit, and the songs from
+[ghillie.wiki](https://ghillie.wiki).
+
+FL Studio is Image-Line's. This project isn't affiliated with or endorsed by Image-Line.
