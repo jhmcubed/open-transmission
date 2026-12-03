@@ -1,0 +1,57 @@
+// The built site against the made-up transmission, in a headless Chrome or Edge: the page served as Pages serves it,
+// the media from a server of its own (as the media site is), and the page told where with ?media=. CI runs it after
+// the build.
+//
+//   npm run build  then  npm run smoke
+import { fileURLToPath } from "node:url";
+import { browser, serve, site } from "./browser.ts";
+import { madeUpFiles, ROUTE } from "../tests/fixture.ts";
+
+const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
+const files = madeUpFiles();
+const prefix = `/${ROUTE}/`;
+const media = await serve((p) => (p.startsWith(prefix) ? (files.get(p.slice(prefix.length)) ?? null) : null), { "access-control-allow-origin": "*" });
+const web = await serve(site(DIST));
+const b = await browser();
+const failed: string[] = [];
+const check = (ok: boolean, what: string) => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failed.push(what);
+};
+
+try {
+  const m = `media=${encodeURIComponent(media.url)}`;
+  await b.go(`${web.url}/${ROUTE}?t=3.2&z=2-5&i=4&${m}`);
+  await b.until("document.querySelectorAll('.arrangement .tl-lane').length > 0");
+  check(await b.js(`document.title === "a made-up song ✼ open transmission"`), "opens the transmission at its address");
+  check((await b.js<number>("document.querySelectorAll('.arrangement .tl-lane').length")) === 5, "a lane for each of the playlist's 5 tracks");
+  check((await b.js<string>("[...document.querySelectorAll('[role=treeitem]')].map((e) => e.getAttribute('aria-level')).join()")) === "1,2,3,3,2,2", "the mixer as a tree");
+  check(await b.js(`!!document.querySelector('[aria-label="insert 4: bass"]')`), "the insert in the address opened");
+  check((await b.js<number>("document.querySelectorAll('.roll .tl-lane').length")) === 1, "its piano roll");
+  check((await b.js<string>("document.querySelector('.where span').textContent")).startsWith("bar 3.2 ✼"), "the playhead where the address put it");
+  await b.until(`performance.getEntriesByType("resource").some((e) => e.name.endsWith("/peaks/5.bin"))`).catch(() => {});
+  check(media.asked.includes(`${prefix}peaks/5.bin`), "an audio clip's waveform fetched when it's drawn");
+  await b.js(`[...document.querySelectorAll('.mixer .ins')].find((e) => e.textContent.startsWith('2 kick')).click()`);
+  await b.until(`location.search.includes("i=2")`, 3000).catch(() => {});
+  check(await b.js(`location.search.includes("i=2") && location.search.includes("t=3.2") && !!document.querySelector('[aria-label="insert 2: kick"]')`), "opening another insert, kept in the address");
+  await b.js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+  check(await b.js(`!document.querySelector('.insert[aria-label]')`), "Esc closes it");
+  check(b.errors.length === 0, `nothing thrown or logged as an error${b.errors.length ? `: ${b.errors.join(" | ")}` : ""}`);
+
+  await b.go(`${web.url}/${ROUTE}/?${m}`);
+  await b.until("document.querySelectorAll('.arrangement .tl-lane').length > 0", 10000).catch(() => {});
+  check(await b.js(`document.title === "a made-up song ✼ open transmission"`), "a trailing slash, its assets still found");
+  await b.go(`${web.url}/`);
+  check(await b.js(`document.querySelector('a[href="/deja-vu"]')?.textContent === "déjà vu"`), "the index lists the transmissions");
+  await b.go(`${web.url}/nope?${m}`);
+  await b.until(`document.body.textContent.includes("no transmission called nope.")`, 5000).catch(() => {});
+  check(await b.js(`document.body.textContent.includes("no transmission called nope.")`), "says when there's no such transmission");
+} catch (e) {
+  check(false, String(e));
+} finally {
+  b.close();
+  web.close();
+  media.close();
+}
+console.log(failed.length ? `\n${failed.length} failed` : "\nall good");
+process.exit(failed.length ? 1 : 0);

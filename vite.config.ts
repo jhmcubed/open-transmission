@@ -2,9 +2,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// base "./": the built files work from any folder, so one build serves transmission.ghillie.wiki and its Pages address.
+// base "/": a transmission lives at /<route> (Pages answers every path with index.html), so the assets come from the root.
 export default defineConfig({
-  base: "./",
+  base: "/",
   plugins: [react()],
   worker: { format: "es" },
   test: {

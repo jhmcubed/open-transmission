@@ -1,0 +1,72 @@
+import { memo } from "react";
+import { faderPct, panText, rgb } from "../transmission/model";
+import type { Song } from "../transmission/types";
+
+/** An insert opened: what it is, where it sends, its chain in slot order and the channels that play into it. */
+export const Insert = memo(function Insert({ song, index, notes, onClose }: { song: Song; index: number; notes: number; onClose(): void }) {
+  const ins = song.inserts.find((i) => i.index === index);
+  if (!ins) return null;
+  const names = new Map(song.inserts.map((i) => [i.index, i.name]));
+  const chans = song.channels.filter((c) => ins.channels.includes(c.index));
+  return (
+    <section className="insert" aria-label={`insert ${ins.index}: ${ins.name}`}>
+      <header style={{ borderColor: rgb(ins.color) ?? undefined }}>
+        <h2>
+          <span className="dim">insert {ins.index} ✼</span> {ins.name}
+        </h2>
+        <button type="button" className="close" onClick={onClose} aria-label="close the insert">
+          ×
+        </button>
+      </header>
+      <p className="facts">
+        {ins.on ? "on" : "off (muted)"} ✼ effects {ins.fx ? "on" : "off"} ✼ fader {faderPct(ins.volume)} ✼ pan {panText(ins.pan)}
+        {ins.stem ? " ✼ a stem of its own" : " ✼ no stem: nothing plays through it here"}
+      </p>
+      {ins.routes.length > 0 && (
+        <p className="facts">
+          sends to{" "}
+          {ins.routes.map((r, k) => (
+            <span key={r.to}>
+              {k ? ", " : ""}
+              {names.get(r.to) ?? `insert ${r.to}`} {r.level === 0 ? "(sidechain only)" : r.level === 1 ? "" : `(${Math.round(r.level * 100)}%)`}
+            </span>
+          ))}
+        </p>
+      )}
+      <h3>the chain</h3>
+      {ins.slots.length ? (
+        <ol className="chain">
+          {ins.slots.map((s) => (
+            <li key={s.slot} className={s.on ? "" : "off"}>
+              <span className="n">{s.slot + 1}</span> {s.plugin}
+              {s.vendor && <span className="dim"> ✼ {s.vendor}</span>}
+              {!s.on && <span className="dim"> ✼ off</span>}
+              {s.mix < 1 && <span className="dim"> ✼ mix {Math.round(s.mix * 100)}%</span>}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="dim">no effects</p>
+      )}
+      <h3>what plays into it</h3>
+      {chans.length ? (
+        <ul className="chans">
+          {chans.map((c) => (
+            <li key={c.index} className={c.on ? "" : "off"}>
+              <span className="sw" style={{ background: rgb(c.color) ?? undefined }} /> {c.name}{" "}
+              <span className="dim">
+                ✼ {c.kind}
+                {c.generator && c.generator !== c.name ? ` ✼ ${c.generator}` : ""}
+                {c.vendor ? ` (${c.vendor})` : ""}
+                {c.on ? "" : " ✼ off"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="dim">no channel of its own: only other inserts</p>
+      )}
+      <p className="dim">{notes ? `${notes} notes in the piano roll, under the arrangement` : "no notes: what plays into it is audio, or other inserts"}</p>
+    </section>
+  );
+});

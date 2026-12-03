@@ -1,0 +1,174 @@
+// The song's lanes for the timeline: a playlist track each (its clips, a pattern clip's notes small inside it, an audio
+// clip's waveform, automation as a named block), and an insert's piano roll. Drawn on canvas; no React.
+import type { Lane, LaneView } from "@jhmcubed/timeline/lanes";
+import { clipName, keyName, rgb, seconds, type Clock, type PlacedNote } from "../transmission/model";
+import { peakRange, type Peaks } from "../transmission/load";
+import type { Song, SongChannel } from "../transmission/types";
+
+export const TRACK_HEIGHT = 30;
+const HEAD = 12; // a clip's header strip, where its name is
+const SMALL = "11px ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace";
+const FALLBACK: [number, number, number] = [92, 102, 108];
+
+/** Waveforms as they arrive: `get` what's there, `want` asks for an insert's (the page fetches it and redraws). */
+export interface PeaksSource {
+  get(insert: number): Peaks | null;
+  want(insert: number): void;
+  sampleRate: number;
+}
+
+interface Drawn {
+  t: number;
+  length: number;
+  name: string;
+  kind: "pattern" | "audio" | "automation" | "other";
+  muted: boolean;
+  color: [number, number, number];
+  insert: number | null; // an audio clip's insert, for its waveform
+  notes: number[] | null; // a pattern clip's notes in view: [t, length, key] flat, ticks from the stretch's start
+  keys: [number, number];
+}
+
+/** A lane for every playlist track the stretch shows, top to bottom. */
+export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource): Lane[] {
+  const chans = new Map(song.channels.map((c) => [c.index, c]));
+  const pats = new Map(song.patterns.map((p) => [p.id, p]));
+  const s0 = song.stretch.start;
+  const byTrack = new Map<number, Drawn[]>();
+  for (const c of song.clips) {
+    const { name, kind } = clipName(song, c, chans);
+    const ch: SongChannel | undefined = c.channel !== undefined ? chans.get(c.channel) : undefined;
+    let notes: number[] | null = null, keys: [number, number] = [60, 60], color = ch?.color ?? null;
+    if (c.pattern !== undefined) {
+      const p = pats.get(c.pattern);
+      color = p?.color ?? null;
+      const a = c.start ?? 0, b = c.end ?? Infinity;
+      notes = [];
+      let lo = 127, hi = 0;
+      for (let k = 0; p && k < p.notes.length; k += 5) {
+        const pos = p.notes[k];
+        if (pos < a || pos >= b) continue;
+        notes.push(c.pos - s0 + pos - a, Math.min(p.notes[k + 1], b - pos), p.notes[k + 2]);
+        lo = Math.min(lo, p.notes[k + 2]);
+        hi = Math.max(hi, p.notes[k + 2]);
+      }
+      keys = lo <= hi ? [lo, hi] : [60, 60];
+    }
+    const d: Drawn = {
+      t: c.pos - s0, length: c.length, name, kind, muted: c.muted, color: color ?? FALLBACK, notes, keys,
+      insert: kind === "audio" && ch ? ch.insert : null,
+    };
+    byTrack.set(c.track, [...(byTrack.get(c.track) ?? []), d]);
+  }
+  return song.tracks.map((tr) => {
+    const clips = (byTrack.get(tr.index) ?? []).sort((a, b) => a.t - b.t);
+    const label = tr.name ?? `Track ${tr.index + 1}`;
+    return {
+      id: `track-${tr.index}`,
+      label: tr.on ? label : `${label} (off)`,
+      height: TRACK_HEIGHT,
+      swatch: rgb(tr.color) ?? undefined,
+      draw: (ctx, v) => drawClips(ctx, v, clips, clock, peaks),
+      describe: (t) => {
+        const here = clips.filter((c) => c.t <= t && t < c.t + c.length);
+        return here.length ? here.map((c) => `${c.name}${c.muted ? " (muted)" : ""}`).join(", ") : null;
+      },
+    } satisfies Lane;
+  });
+}
+
+function drawClips(ctx: CanvasRenderingContext2D, v: LaneView, clips: Drawn[], clock: Clock, peaks?: PeaksSource) {
+  const h = v.h;
+  ctx.font = SMALL;
+  ctx.textBaseline = "middle";
+  for (const c of clips) {
+    if (c.t + c.length < v.from || c.t > v.to) continue;
+    const x0 = Math.max(-2, v.x(c.t)), x1 = Math.min(v.w + 2, v.x(c.t + c.length));
+    const w = Math.max(1, x1 - x0);
+    const [r, g, b] = c.color;
+    // a clip wide enough for its name has a header strip, as FL draws one; what's in it sits underneath
+    const head = w > 34 ? HEAD : 0, top = 1 + head, room = h - 2 - head;
+    ctx.globalAlpha = c.muted ? 0.32 : 1;
+    ctx.fillStyle = `rgba(${r},${g},${b},${c.kind === "automation" ? 0.16 : 0.3})`;
+    ctx.fillRect(x0, 1, w, h - 2);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(x0, 1, w, 2);
+    if (w > 2) ctx.fillRect(x0, 1, 1, h - 2);
+    if (head) {
+      ctx.fillStyle = `rgba(${r},${g},${b},0.45)`;
+      ctx.fillRect(x0, 3, w, head - 2);
+    }
+    if (c.notes && c.notes.length && w > 3) {
+      const [lo, hi] = c.keys, span = Math.max(1, hi - lo), nt = top + 2, nr = room - 4;
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      for (let k = 0; k < c.notes.length; k += 3) {
+        const x = v.x(c.notes[k]), e = v.x(c.notes[k] + c.notes[k + 1]);
+        if (e < 0 || x > v.w) continue;
+        ctx.fillRect(x, nt + nr - ((c.notes[k + 2] - lo) / span) * nr - 1, Math.max(1, e - x - 0.5), 1.5);
+      }
+    } else if (c.insert != null && peaks && w > 6) {
+      const p = peaks.get(c.insert);
+      if (!p) peaks.want(c.insert);
+      else {
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
+        const mid = top + room / 2, half = ((room - 2) / 2) * (p.peak > 0 ? 1 / p.peak : 1), sr = peaks.sampleRate;
+        for (let px = Math.max(0, Math.floor(x0)); px < Math.min(v.w, x1); px++) {
+          const ta = v.from + px * v.upp;
+          const [lo, hi] = peakRange(p, seconds(clock, ta) * sr, seconds(clock, ta + v.upp) * sr);
+          if (hi - lo > 0.004) ctx.fillRect(px, mid - hi * half, 1, Math.max(1, (hi - lo) * half));
+        }
+      }
+    }
+    if (head) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, 0, w - 2, h);
+      ctx.clip();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(c.name, Math.max(x0, 0) + 4, 2 + head / 2);
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** An insert's notes by key, as FL's piano roll shows them: brighter the harder they're played. */
+export function pianoRollLane(o: { id: string; label: string; notes: PlacedNote[]; color: string; swatch?: string }): Lane {
+  const keys = o.notes.map((n) => n.key);
+  const lo = (keys.length ? Math.min(...keys) : 60) - 1, hi = (keys.length ? Math.max(...keys) : 60) + 1;
+  const rows = hi - lo + 1, row = Math.max(3, Math.min(10, Math.floor(220 / rows)));
+  const height = Math.max(48, rows * row + 2);
+  return {
+    id: o.id,
+    label: o.label,
+    height,
+    swatch: o.swatch,
+    draw(ctx, v) {
+      for (let k = lo; k <= hi; k++) {
+        const y = (hi - k) * row + 1;
+        if ([1, 3, 6, 8, 10].includes(((k % 12) + 12) % 12)) {
+          ctx.fillStyle = "rgba(255,255,255,0.035)";
+          ctx.fillRect(0, y, v.w, row);
+        }
+        if (k % 12 === 0) {
+          ctx.fillStyle = "rgba(255,255,255,0.12)";
+          ctx.fillRect(0, y + row - 1, v.w, 1);
+        }
+      }
+      ctx.fillStyle = o.color;
+      for (const n of o.notes) {
+        if (n.t + n.length < v.from || n.t > v.to) continue;
+        const a = v.x(n.t), e = v.x(n.t + n.length);
+        ctx.globalAlpha = (n.muted ? 0.25 : 1) * (0.35 + 0.65 * Math.min(1, n.vel / 128));
+        ctx.fillRect(a, (hi - n.key) * row + 1, Math.max(1.5, e - a - 0.5), row - 1);
+      }
+      ctx.globalAlpha = 1;
+    },
+    describe(t) {
+      const on = o.notes.filter((n) => n.t <= t && t < n.t + n.length);
+      if (!on.length) return null;
+      const names = on.slice(0, 6).map((n) => keyName(n.key)).join(" ");
+      return `${names}${on.length > 6 ? ` +${on.length - 6}` : ""} (velocity ${on[0].vel})`;
+    },
+  };
+}

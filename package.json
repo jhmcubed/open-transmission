@@ -13,10 +13,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "transmit": "node tools/transmit/index.ts",
-    "upload": "node tools/transmit/upload.ts"
+    "upload": "node tools/transmit/upload.ts",
+    "smoke": "node tools/smoke.ts",
+    "perf": "node tools/perf.ts"
   },
   "dependencies": {
-    "@jhmcubed/timeline": "github:jhmcubed/timeline#v0.1.0",
+    "@jhmcubed/timeline": "github:jhmcubed/timeline#v0.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

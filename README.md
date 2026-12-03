@@ -5,10 +5,12 @@ in time with the music. Every mixer insert can be soloed or muted from the stem 
 shows its plugin chain, its notes in a piano roll and its drum hit. In ghillie's lore it's a transmission,
 declassified.
 
-**Being built.** The first transmission is déjà vu, and mud follows. It will live at `transmission.ghillie.wiki`,
-linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
+**Being built.** The first transmission is déjà vu, and mud follows. déjà vu opens now, silent, at
+[open-transmission.pages.dev/deja-vu](https://open-transmission.pages.dev/deja-vu): its arrangement, its mixer, and
+any insert opened. The sound comes next. It will live at `transmission.ghillie.wiki`, linked from each song's page
+on [ghillie.wiki](https://ghillie.wiki).
 
-## How it will be built
+## How it's built
 
 - **The decoder** ([`src/flp`](src/flp)). An `.flp` is FL Studio's own binary format, undocumented, and it changes
   between versions. The reader here is a TypeScript port of the one ghillie's tools use, and it reads all 5,395 of the
@@ -22,6 +24,14 @@ linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
   notes and mixer, with no paths and no plugin state) and `manifest.json`. Every file it writes is checked for paths
   from the computer that made it, and for street addresses. `npm run transmit -- --config <song.json>` makes one, and
   `npm run upload` puts every one made on the media site.
+- **The page** ([`src/views`](src/views)). A transmission opens at its own address, such as `/deja-vu`. Across the
+  top is the arrangement: a lane for each playlist track, under a ruler in bars and beats. A pattern clip shows its
+  notes small inside it, and an audio clip shows its insert's waveform. Below is the mixer as a tree, each insert
+  under the one it sends its sound to. Opening an insert shows its chain, its sends, the channels that play into it,
+  and their notes in a piano roll. Where you are is kept in the address (`/deja-vu?t=33.1&z=17-49&i=106` is the
+  playhead, the bars in view and the insert opened), so any moment can be shared as a link. déjà vu has 82 rows and
+  97 inserts. Its arrangement is drawn 90–217 ms after its address opens, and a wheel step takes a median of 0.5 ms
+  to zoom and 0.3 ms to pan, with no frame slower than 60 fps (headless Edge).
 - **Many tracks on one clock.** Every stem and the release will be scheduled on one Web Audio clock, in short segments
   cut on bar lines, so they stay sample-aligned. Only the audio around the playhead will be decoded, inside a memory
   budget. The playhead will be read from the audio's own output time.
@@ -36,6 +46,8 @@ linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
     npm install
     npm run dev
     npm test
+    npm run build && npm run smoke     the built site against a made-up transmission, in headless Chrome or Edge
+    npm run perf -- open|pan           opening déjà vu, and zooming and panning it
 
 ## Licence
 

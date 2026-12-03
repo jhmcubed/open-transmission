@@ -1,0 +1,101 @@
+// A made-up transmission for the tests and the smoke test: a song built in code (write.ts), read by the decoder, and a
+// manifest with no sound in it. Nothing here is Jace's music.
+import { readProject } from "../src/flp/project.ts";
+import { MP_ROUTE } from "../src/flp/project.ts";
+import { barsStretch, toSong } from "../src/flp/song.ts";
+import { item, note, param, project } from "../src/flp/write.ts";
+import type { Manifest, Song } from "../src/transmission/types.ts";
+import { peaksPyramid } from "../tools/transmit/dsp.ts";
+
+export const BAR = 384;
+export const ROUTE = "made-up";
+type Rgb = [number, number, number];
+
+/** Eight bars at 140: drums on insert 1 (kick on 2, sidechaining the bass at level 0; snare on 3), the bass on 4, a vox
+ *  recording on 5, a filter automation, and the drums again on a track switched off. */
+export function madeUpSong(): Song {
+  const channels = [
+    { name: "kick", insert: 2, color: [220, 60, 60] as Rgb },
+    { name: "snare", insert: 3 },
+    { name: "bass", type: 2, plugin: "3x Osc", insert: 4, color: [60, 140, 230] as Rgb },
+    { name: "vox", type: 4, insert: 5 },
+    { name: "filter", type: 5, insert: 0 },
+  ];
+  const drums = [];
+  for (let t = 0; t < 2 * BAR; t += 96) {
+    drums.push(note({ pos: t, channel: 0, key: 60, vel: 110 }));
+    if (t % 192 === 96) drums.push(note({ pos: t, channel: 1, key: 62, vel: 90 }));
+  }
+  const bass = [];
+  for (let t = 0, k = 0; t < 4 * BAR; t += 96, k++) bass.push(note({ pos: t, channel: 2, key: [36, 38, 41, 43][k % 4], vel: 64 + (k % 4) * 16, length: 72 }));
+  const items = [
+    ...[0, 2, 4, 6].map((b, k) => item({ pos: b * BAR, length: 2 * BAR, track: 0, pattern: 1, start: 0, end: 2 * BAR, uid: 1 + k })),
+    item({ pos: 2 * BAR, length: 4 * BAR, track: 1, pattern: 2, start: 0, end: 4 * BAR, uid: 10 }),
+    item({ pos: 4 * BAR, length: 4 * BAR, track: 2, channel: 3, uid: 11 }),
+    item({ pos: 0, length: 8 * BAR, track: 3, channel: 4, uid: 12 }),
+    item({ pos: 6 * BAR, length: 2 * BAR, track: 4, pattern: 1, start: 0, end: 2 * BAR, uid: 13 }),
+  ];
+  const inserts = [
+    { name: "Master", slots: [{ name: "Fruity Limiter" }] },
+    { name: "drums", routes: [0], slots: [{ name: "Fruity Compressor" }, { name: "Fruity Reeverb 2" }], color: [240, 120, 40] as Rgb },
+    { name: "kick", routes: [1, 4] },
+    { name: "snare", routes: [1] },
+    { name: "bass", routes: [0], slots: [{ name: "Fruity Parametric EQ 2" }] },
+    { name: "vox", routes: [0] },
+  ];
+  const pr = readProject(project({
+    channels,
+    patterns: { 1: { notes: drums, name: "drums", color: [240, 120, 40] }, 2: { notes: bass, name: "bass line", color: [60, 140, 230] } },
+    arrangements: [{ id: 1, name: "song", items, muted: [4], tracks: [{ name: "Drums", color: [240, 120, 40] }, { name: "Bass" }, { name: "Vox" }, { name: "Filter" }, { name: "Old drums" }] }],
+    inserts, current: 1, tempo: 140, selection: null,
+    params: [param(MP_ROUTE + 4, 2, 0, 0, 0, 0)], // the kick sidechains the bass: a send at level 0
+  }));
+  return toSong(pr, barsStretch(pr, 1, 8));
+}
+
+/** The manifest for it: every stem's waveform, no segments (nothing to hear). */
+export function madeUpManifest(song: Song): Manifest {
+  const sampleRate = 44100;
+  const frames = Math.round(song.stretch.seconds * sampleRate);
+  return {
+    format: 1, route: ROUTE, title: "a made-up song", rights: "Made up for the tests. The code that plays it is MIT.",
+    codec: "opus", ext: "webm", sampleRate, frames, segmentBars: 4, overlap: 0.25,
+    release: { lag: 0, segments: [], peaks: "peaks/release.bin" },
+    stems: song.inserts.filter((i) => i.stem).map((i) => ({ insert: i.index, name: i.name, segments: [], peaks: `peaks/${i.index}.bin` })),
+    gains: { stems: 1, release: 1 },
+    levels: { stemsLufs: -14, stemsTruePeak: -1, releaseLufs: -14, releaseTruePeak: -1 },
+    env: { file: "env.bin", fps: 30, inserts: [] },
+    calibration: { file: "cal.webm", sampleRate: 48000, clickAt: 4800 },
+    checks: { stemsMatchSong: true, sumCorrelation: 1, sumLag: 0, releaseLag: 0, releaseCorrelation: 1, privacy: [] },
+  };
+}
+
+/** A waveform for a stem: a tone swelling over the song. */
+export function madeUpPeaks(frames: number): Uint8Array {
+  const m = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) m[i] = Math.sin(i / 20) * (0.2 + 0.7 * (i / frames));
+  return peaksPyramid(m);
+}
+
+/** Every file of the transmission by its path under the route's folder. */
+export function madeUpFiles(): Map<string, Uint8Array | string> {
+  const song = madeUpSong();
+  const manifest = madeUpManifest(song);
+  const files = new Map<string, Uint8Array | string>([["song.json", JSON.stringify(song)], ["manifest.json", JSON.stringify(manifest)]]);
+  const peaks = madeUpPeaks(manifest.frames);
+  for (const s of manifest.stems) files.set(s.peaks, peaks);
+  files.set(manifest.release.peaks, peaks);
+  return files;
+}
+
+/** A fetch that answers from those files at media/<route>/, 404 for anything else. */
+export function madeUpFetch(media = "https://media.test"): typeof fetch {
+  const files = madeUpFiles();
+  return (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const path = url.startsWith(`${media}/${ROUTE}/`) ? url.slice(`${media}/${ROUTE}/`.length) : null;
+    const f = path != null ? files.get(path) : undefined;
+    if (f === undefined) return new Response("not here", { status: 404 });
+    return new Response(typeof f === "string" ? f : f.slice().buffer, { status: 200 });
+  }) as typeof fetch;
+}

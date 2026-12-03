@@ -1,13 +1,72 @@
-/**
- * The page, for now: what it will be, in a line. The transmission itself (the arrangement, the mixer, the sound)
- * arrives phase by phase (README, "Where it stands").
- */
-export default function App() {
+import { useCallback, useEffect, useRef, useState } from "react";
+import { loadTransmission, mediaBase, NotFound, TRANSMISSIONS, type Transmission } from "./transmission/load";
+import { clockOf } from "./transmission/model";
+import { readPlace, routeOf, writePlace, type Place } from "./url";
+import { TransmissionView } from "./views/Transmission";
+
+type State =
+  | { kind: "index" }
+  | { kind: "loading"; route: string }
+  | { kind: "ready"; tx: Transmission; initial: Place }
+  | { kind: "missing"; route: string }
+  | { kind: "failed"; route: string; why: string };
+
+/** The page: the transmissions there are at /, and one at /<route>, its place in the address. */
+export default function App({ get = fetch }: { get?: typeof fetch }) {
+  const [state, setState] = useState<State>(() => {
+    const route = routeOf(location.pathname, location.search);
+    return route ? { kind: "loading", route } : { kind: "index" };
+  });
+
+  useEffect(() => {
+    if (state.kind !== "loading") return;
+    let live = true;
+    loadTransmission(state.route, mediaBase(location), get).then(
+      (tx) => live && setState({ kind: "ready", tx, initial: readPlace(clockOf(tx.song), location.pathname, location.search) }),
+      (e) => live && setState(e instanceof NotFound ? { kind: "missing", route: state.route } : { kind: "failed", route: state.route, why: String(e.message ?? e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [state, get]);
+
+  useEffect(() => {
+    document.title = state.kind === "ready" ? `${state.tx.manifest.title} ✼ open transmission` : "open transmission";
+  }, [state]);
+
+  // the address follows the page, a moment after it settles
+  const timer = useRef(0);
+  const tx = state.kind === "ready" ? state.tx : null;
+  const onPlace = useCallback(
+    (p: Place) => {
+      if (!tx) return;
+      clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        const next = writePlace(clockOf(tx.song), p, location.search);
+        if (next !== location.pathname + location.search) history.replaceState(null, "", next);
+      }, 250);
+    },
+    [tx],
+  );
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  if (state.kind === "ready") return <TransmissionView tx={state.tx} initial={state.initial} onPlace={onPlace} />;
   return (
     <main className="soon">
       <h1>open transmission ✼</h1>
-      <p>a ghillie song's FL Studio project, played in the browser.</p>
-      <p className="dim">being built. the first transmission is déjà vu.</p>
+      <p>a ghillie song's FL Studio project, opened in the browser.</p>
+      {state.kind === "loading" && <p className="dim">receiving {state.route}…</p>}
+      {state.kind === "missing" && <p className="dim">no transmission called {state.route}.</p>}
+      {state.kind === "failed" && <p className="dim">{state.route} didn't come through ({state.why}). try again in a moment.</p>}
+      {state.kind !== "loading" && (
+        <ul className="list">
+          {TRANSMISSIONS.map((t) => (
+            <li key={t.route}>
+              <a href={`/${t.route}`}>{t.title}</a> <span className="dim">✼ released {t.released}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <p className="dim">
         <a href="https://github.com/jhmcubed/open-transmission">source</a> ✼ <a href="https://ghillie.wiki">ghillie.wiki</a>
       </p>
