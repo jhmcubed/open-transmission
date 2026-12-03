@@ -11,7 +11,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "transmit": "node tools/transmit/index.ts",
+    "upload": "node tools/transmit/upload.ts"
   },
   "dependencies": {
     "@jhmcubed/timeline": "github:jhmcubed/timeline#v0.1.0",

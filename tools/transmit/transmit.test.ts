@@ -12,6 +12,7 @@ import type { Manifest, Song } from "../../src/transmission/types.ts";
 import { bestLag, correlationAt, crossCorrelation, cut, dbOf, envelope, findLag, frames, isMono, mid, peaksPyramid, planSegments, segmentBars } from "./dsp.ts";
 import { decode, haveFfmpeg, type Codec } from "./encode.ts";
 import { renamed, transmit, Stop, walk, type Config, type Tools } from "./index.ts";
+import { buildMedia, HEADERS } from "./upload.ts";
 import { readWav, writeWav } from "./wav.ts";
 
 const SR = 44100, BAR = 384, BARS = 16, N = BARS * SR; // 240 BPM in 4/4: a bar a second
@@ -328,4 +329,39 @@ describe("transmit", () => {
       if (codec === "opus") expect(Math.abs(frames(back) - frames(want))).toBeLessThanOrEqual(2);
     }
   }, 60_000);
+});
+
+describe("upload's media folder", () => {
+  it("holds every transmission made, its headers and the rights, and refuses one that's wrong", async () => {
+    const made = make("for-media");
+    const tx = join(root, "transmissions");
+    const m = await transmit({ ...made.cfg, out: join(tx, "test-song") }, fake);
+    mkdirSync(join(tx, "half.making"), { recursive: true }); // one still being made: left out
+    const media = join(root, "media");
+    const r = buildMedia(tx, media);
+    expect(r.routes).toEqual(["test-song"]);
+    const files = walk(media).map((f) => f.slice(media.length + 1).replace(/\\/g, "/"));
+    expect(files).toEqual(expect.arrayContaining(["_headers", "index.html", "test-song/manifest.json", "test-song/song.json", `test-song/${m.release.segments[0].file}`]));
+    expect(readFileSync(join(media, "_headers"), "utf8")).toBe(HEADERS);
+    expect(HEADERS).toMatch(/\/:route\/seg\/\*\n {2}Cache-Control: public, max-age=31536000, immutable/);
+    const page = readFileSync(join(media, "index.html"), "utf8");
+    expect(page).toContain("© Jace Masters, all rights reserved");
+    expect(page).toContain('href="test-song/manifest.json"');
+
+    const song = join(tx, "test-song", "song.json"), kept = readFileSync(song);
+    writeFileSync(song, JSON.stringify({ name: "4410 Example Rd 12 14" }));
+    expect(() => buildMedia(tx, media)).toThrow(/a street address/);
+    writeFileSync(song, kept);
+    const seg = join(tx, "test-song", m.stems[0].segments[0].file);
+    const bytes = readFileSync(seg);
+    rmSync(seg);
+    expect(() => buildMedia(tx, media)).toThrow(/is missing/);
+    writeFileSync(seg, bytes.subarray(1));
+    expect(() => buildMedia(tx, media)).toThrow(/isn't the \d+ bytes/);
+    writeFileSync(seg, bytes);
+    writeFileSync(join(tx, "test-song", "stray.wav"), "x");
+    expect(() => buildMedia(tx, media)).toThrow(/files its manifest doesn't name: stray\.wav/);
+    rmSync(join(tx, "test-song", "stray.wav"));
+    expect(buildMedia(tx, media).routes).toEqual(["test-song"]);
+  });
 });

@@ -20,7 +20,8 @@ linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
   the project's inserts, their sum against FL's own render, and the release lined up within 10 ms. Then it sets fair
   levels, cuts every track into segments on bar lines and encodes them, and writes `song.json` (the arrangement,
   notes and mixer, with no paths and no plugin state) and `manifest.json`. Every file it writes is checked for paths
-  from the computer that made it.
+  from the computer that made it, and for street addresses. `npm run transmit -- --config <song.json>` makes one, and
+  `npm run upload` puts every one made on the media site.
 - **Many tracks on one clock.** Every stem and the release will be scheduled on one Web Audio clock, in short segments
   cut on bar lines, so they stay sample-aligned. Only the audio around the playhead will be decoded, inside a memory
   budget. The playhead will be read from the audio's own output time.
@@ -39,8 +40,8 @@ linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
 ## Licence
 
 The code is MIT ([LICENSE](LICENSE)). The transmissions themselves (the songs' audio and stems, their notes and
-their arrangements' data) are © Jace Masters, all rights reserved. They're served to the page from their own site and
-are never in this repository.
+their arrangements' data) are © Jace Masters, all rights reserved. They're served to the page from their own site,
+[open-transmission-media.pages.dev](https://open-transmission-media.pages.dev), and are never in this repository.
 
 The format's event numbers were first worked out by [PyFLP](https://github.com/demberto/PyFLP) (GPL-3.0); none of
 its code is used here. FL Studio is Image-Line's, and this project isn't affiliated with Image-Line.
