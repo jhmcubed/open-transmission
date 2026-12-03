@@ -85,21 +85,23 @@ describe("the address", () => {
   });
 
   it("writes only what differs from opening the song fresh", () => {
-    const at = (t: number, view: [number, number] | null = null, insert: number | null = null) => writePlace(c, { route: ROUTE, t, view, insert });
+    const at = (t: number, view: [number, number] | null = null, insert: number | null = null, loop: [number, number] | null = null) =>
+      writePlace(c, { route: ROUTE, t, view, insert, loop });
     expect(at(0)).toBe("/made-up");
     expect(at(2 * BAR)).toBe("/made-up?t=3.1");
     expect(at(2 * BAR + 96 + 40, [BAR, 5 * BAR], 4)).toBe("/made-up?t=3.2.40&z=2-5&i=4");
     expect(at(0, [0, c.length])).toBe("/made-up");
+    expect(at(0, null, null, [2 * BAR, 4 * BAR])).toBe("/made-up?loop=3-4");
     // what else is in the address stays (the smoke test's ?media=), what was there before is replaced
-    expect(writePlace(c, { route: ROUTE, t: 96, view: null, insert: null }, "?media=http://localhost:5174&t=9&i=2")).toBe("/made-up?media=http%3A%2F%2Flocalhost%3A5174&t=1.2");
+    expect(writePlace(c, { route: ROUTE, t: 96, view: null, insert: null, loop: null }, "?media=http://localhost:5174&t=9&i=2&loop=1-2")).toBe("/made-up?media=http%3A%2F%2Flocalhost%3A5174&t=1.2");
   });
 
   it("reads it back to the same place", () => {
-    expect(readPlace(c, "/made-up", "?t=3.2&z=2-5&i=4")).toEqual({ route: ROUTE, t: 2 * BAR + 96, view: [BAR, 5 * BAR], insert: 4 });
+    expect(readPlace(c, "/made-up", "?t=3.2&z=2-5&i=4&loop=3-4")).toEqual({ route: ROUTE, t: 2 * BAR + 96, view: [BAR, 5 * BAR], insert: 4, loop: [2 * BAR, 4 * BAR] });
     for (const p of [
-      { route: ROUTE, t: 2 * BAR + 96 + 40, view: [BAR, 5 * BAR] as [number, number], insert: 4 },
-      { route: ROUTE, t: 0, view: null, insert: null },
-      { route: ROUTE, t: 7 * BAR, view: [6 * BAR, 8 * BAR] as [number, number], insert: 0 },
+      { route: ROUTE, t: 2 * BAR + 96 + 40, view: [BAR, 5 * BAR] as [number, number], insert: 4, loop: null },
+      { route: ROUTE, t: 0, view: null, insert: null, loop: [0, BAR] as [number, number] },
+      { route: ROUTE, t: 7 * BAR, view: [6 * BAR, 8 * BAR] as [number, number], insert: 0, loop: [5 * BAR, 8 * BAR] as [number, number] },
     ]) {
       const url = new URL(writePlace(c, p), "https://transmission.ghillie.wiki");
       expect(readPlace(c, url.pathname, url.search)).toEqual(p);
@@ -107,7 +109,8 @@ describe("the address", () => {
   });
 
   it("ignores what isn't a place, and keeps a time inside the song", () => {
-    expect(readPlace(c, "/made-up", "?t=nonsense&z=5-2&i=x")).toEqual({ route: ROUTE, t: 0, view: null, insert: null });
+    expect(readPlace(c, "/made-up", "?t=nonsense&z=5-2&i=x&loop=4-2")).toEqual({ route: ROUTE, t: 0, view: null, insert: null, loop: null });
+    expect(readPlace(c, "/made-up", "?loop=7-99").loop).toEqual([6 * BAR, 8 * BAR]);
     expect(readPlace(c, "/made-up", "?t=99&z=0-3").t).toBe(c.length);
     expect(readPlace(c, "/made-up", "?z=0-3").view).toBeNull();
     expect(readPlace(c, "/made-up", "?z=7-40").view).toEqual([6 * BAR, 8 * BAR]);

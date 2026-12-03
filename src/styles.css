@@ -19,7 +19,11 @@ button { font: inherit; color: inherit; }
 .tx-head h1 a { color: var(--dim); }
 .tx-head h1 a:hover { color: var(--teal); }
 .tx-head p { margin: 0.15rem 0; font-size: 13px; }
-.where { color: var(--pink); }
+.where { color: var(--pink); display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.4em; }
+.play { background: none; border: 1px solid var(--lime); color: var(--lime); border-radius: 3px; min-width: 2.4em; padding: 1px 8px; cursor: pointer; font-size: 13px; }
+.play:hover, .play:focus-visible { border-color: var(--teal); color: var(--teal); outline: none; }
+.play.playing, .play.starting { background: var(--lime); color: #000; }
+.play.starting { opacity: 0.6; }
 .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0 1.5rem; margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--rule); font-size: 13px; }
 .keys div { display: flex; gap: 0.75rem; }
 .keys dt { color: var(--lime); min-width: 6.5rem; }
@@ -46,7 +50,12 @@ button { font: inherit; color: inherit; }
 .desk { display: grid; grid-template-columns: minmax(16rem, 22rem) 1fr; gap: 1.25rem; margin-top: 1rem; align-items: start; }
 .desk h2 { font-size: 14px; font-weight: normal; color: var(--lime); margin: 0 0 0.4rem; }
 .mixer ul { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow: auto; }
-.mixer .ins { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 2px 6px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mixer .ins { display: flex; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 2px 6px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.mixer .ins .name { overflow: hidden; text-overflow: ellipsis; margin-left: 0.5em; }
+.mixer .meter { margin-left: auto; flex: none; width: 3.5em; height: 5px; background: rgba(255, 255, 255, 0.07); }
+.mixer .meter i { display: block; height: 100%; background: var(--lime); transform-origin: left center; transform: scaleX(0); }
+.mixer .ins.open .meter { background: rgba(0, 0, 0, 0.25); }
+.mixer .ins.open .meter i { background: #000; }
 .mixer .ins:hover, .mixer .ins:focus-visible { color: var(--teal); outline: none; background: rgba(4, 148, 170, 0.1); }
 .mixer .ins.open { color: #000; background: var(--lime); }
 .mixer .ins.off .name { text-decoration: line-through; color: var(--dim); }

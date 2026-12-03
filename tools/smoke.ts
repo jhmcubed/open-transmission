@@ -4,7 +4,7 @@
 //
 //   npm run build  then  npm run smoke
 import { fileURLToPath } from "node:url";
-import { browser, serve, site } from "./browser.ts";
+import { browser, serve, site, sleep } from "./browser.ts";
 import { madeUpFiles, ROUTE } from "../tests/fixture.ts";
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -36,6 +36,16 @@ try {
   check(await b.js(`location.search.includes("i=2") && location.search.includes("t=3.2") && !!document.querySelector('[aria-label="insert 2: kick"]')`), "opening another insert, kept in the address");
   await b.js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
   check(await b.js(`!document.querySelector('.insert[aria-label]')`), "Esc closes it");
+  // play: the made-up song has no sound of its own, so the engine plays silence on its audio clock
+  await b.js(`document.querySelector('button.play').click()`);
+  await b.until(`window.transmission.engine.state === "playing"`, 5000).catch(() => {});
+  const t0 = await b.js<number>("window.transmission.tl.get().t");
+  await sleep(600);
+  check(await b.js(`window.transmission.tl.get().t > ${t0} + 100 && document.querySelector('button.play').getAttribute('aria-label') === "pause"`), "plays: the playhead follows the audio clock");
+  check(await b.js(`window.transmission.engine.clickHeard && Math.abs(window.transmission.engine.offset) < 0.0002`), "the calibration click heard where it was put");
+  check(await b.js(`[...document.querySelectorAll('.mixer [data-meter]')].some((m) => /scaleX\\(0\\.[1-9]/.test(m.style.transform))`), "the meters move");
+  await b.js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }))`);
+  check(await b.js(`window.transmission.engine.state === "idle" && document.querySelector('button.play').getAttribute('aria-label') === "play"`), "space pauses it");
   check(b.errors.length === 0, `nothing thrown or logged as an error${b.errors.length ? `: ${b.errors.join(" | ")}` : ""}`);
 
   await b.go(`${web.url}/${ROUTE}/?${m}`);

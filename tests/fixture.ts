@@ -64,7 +64,7 @@ export function madeUpManifest(song: Song): Manifest {
     stems: song.inserts.filter((i) => i.stem).map((i) => ({ insert: i.index, name: i.name, segments: [], peaks: `peaks/${i.index}.bin` })),
     gains: { stems: 1, release: 1 },
     levels: { stemsLufs: -14, stemsTruePeak: -1, releaseLufs: -14, releaseTruePeak: -1 },
-    env: { file: "env.bin", fps: 30, inserts: [] },
+    env: { file: "env.bin", fps: 30, inserts: song.inserts.filter((i) => i.stem).map((i) => i.index) },
     calibration: { file: "cal.webm", sampleRate: 48000, clickAt: 4800 },
     checks: { stemsMatchSong: true, sumCorrelation: 1, sumLag: 0, releaseLag: 0, releaseCorrelation: 1, privacy: [] },
   };
@@ -77,6 +77,28 @@ export function madeUpPeaks(frames: number): Uint8Array {
   return peaksPyramid(m);
 }
 
+/** The calibration click as a WAV (a browser decodes what the bytes are, whatever the name): one sample at
+ *  `clickAt` of 0.2 s at `rate`, which a PCM decoder puts exactly there. */
+export function madeUpClick(rate: number, clickAt: number): Uint8Array {
+  const n = Math.round(rate * 0.2);
+  const b = new DataView(new ArrayBuffer(44 + 2 * n));
+  const text = (o: number, s: string) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  b.setUint32(4, 36 + 2 * n, true);
+  text(8, "WAVEfmt ");
+  b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true); // PCM
+  b.setUint16(22, 1, true); // mono
+  b.setUint32(24, rate, true);
+  b.setUint32(28, rate * 2, true);
+  b.setUint16(32, 2, true);
+  b.setUint16(34, 16, true);
+  text(36, "data");
+  b.setUint32(40, 2 * n, true);
+  b.setInt16(44 + 2 * clickAt, 29000, true);
+  return new Uint8Array(b.buffer);
+}
+
 /** Every file of the transmission by its path under the route's folder. */
 export function madeUpFiles(): Map<string, Uint8Array | string> {
   const song = madeUpSong();
@@ -85,6 +107,14 @@ export function madeUpFiles(): Map<string, Uint8Array | string> {
   const peaks = madeUpPeaks(manifest.frames);
   for (const s of manifest.stems) files.set(s.peaks, peaks);
   files.set(manifest.release.peaks, peaks);
+  // the meters: each stem rising over the song, a byte a frame
+  const n = Math.ceil((manifest.frames / manifest.sampleRate) * manifest.env.fps);
+  const env = new Uint8Array(n * manifest.env.inserts.length);
+  manifest.env.inserts.forEach((_, k) => {
+    for (let f = 0; f < n; f++) env[k * n + f] = Math.round((255 * f) / n);
+  });
+  files.set(manifest.env.file, env);
+  files.set(manifest.calibration.file, madeUpClick(manifest.calibration.sampleRate, manifest.calibration.clickAt));
   return files;
 }
 

@@ -2,8 +2,9 @@ import { memo, useMemo } from "react";
 import { mixerTree, rgb, treeRows } from "../transmission/model";
 import type { Song } from "../transmission/types";
 
-/** The mixer as a tree, Master first, each insert under the one it sends its sound to. A row opens its insert. */
-export const Mixer = memo(function Mixer({ song, open, onOpen }: { song: Song; open: number | null; onOpen(i: number | null): void }) {
+/** The mixer as a tree, Master first, each insert under the one it sends its sound to. A row opens its insert. The
+ *  meters (`data-meter`) are drawn by the page from the store, not by React. */
+export const Mixer = memo(function Mixer({ song, open, onOpen, metered }: { song: Song; open: number | null; onOpen(i: number | null): void; metered?: Set<number> }) {
   const rows = useMemo(() => treeRows(mixerTree(song)), [song]);
   const names = useMemo(() => new Map(song.inserts.map((i) => [i.index, i.name])), [song]);
   return (
@@ -25,6 +26,11 @@ export const Mixer = memo(function Mixer({ song, open, onOpen }: { song: Song; o
               {i.stem && <span className="stem" title="has a stem of its own">✼</span>}
               {!i.on && <span className="dim"> off</span>}
               {also.some((r) => r.level === 0) && <span className="dim"> sc</span>}
+              {metered?.has(i.index) && (
+                <span className="meter" aria-hidden="true">
+                  <i data-meter={i.index} />
+                </span>
+              )}
             </button>
           </li>
         ))}
