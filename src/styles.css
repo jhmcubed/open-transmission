@@ -1,0 +1,11 @@
+/* ghillie.wiki's colours: the abyss, lime, teal on hover. The look proper comes with the arrangement (phase 2). */
+:root { color-scheme: dark; --lime: #b9ff00; --teal: #0494aa; --pink: #ff69b4; --dim: rgba(255, 255, 255, 0.62); }
+html, body { margin: 0; background: #000; color: #fff; }
+body { font: 16px/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+a { color: var(--lime); text-decoration: none; }
+a:hover, a:focus-visible { color: var(--teal); }
+::selection { background: var(--lime); color: #000; }
+.soon { max-width: 40rem; margin: 18vh auto 0; padding: 0 1.25rem; }
+.soon h1 { color: var(--lime); font-size: 1.5rem; font-weight: normal; margin: 0 0 1rem; }
+.soon p { margin: 0.25rem 0; }
+.dim { color: var(--dim); }
