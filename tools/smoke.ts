@@ -43,6 +43,15 @@ try {
   await sleep(600);
   check(await b.js(`window.transmission.tl.get().t > ${t0} + 100 && document.querySelector('button.play').getAttribute('aria-label') === "pause"`), "plays: the playhead follows the audio clock");
   check(await b.js(`window.transmission.engine.clickHeard && Math.abs(window.transmission.engine.offset) < 0.0002`), "the calibration click heard where it was put");
+  check(
+    await b.js(`(() => {
+      const r = document.querySelector('.volume input'), e = window.transmission.engine, top = r.value === "0" && e.volume === 1;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(r, "-12");
+      r.dispatchEvent(new Event("input", { bubbles: true }));
+      return top && Math.abs(e.volume - 10 ** (-12 / 20)) < 1e-9 && localStorage.getItem("open-transmission.volume") === "-12";
+    })()`),
+    "the volume: the release as released at the top, turned down, kept",
+  );
   check(await b.js(`[...document.querySelectorAll('.mixer [data-meter]')].some((m) => /scaleX\\(0\\.[1-9]/.test(m.style.transform))`), "the meters move");
   await b.js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }))`);
   check(await b.js(`window.transmission.engine.state === "idle" && document.querySelector('button.play').getAttribute('aria-label') === "play"`), "space pauses it");

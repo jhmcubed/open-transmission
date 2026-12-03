@@ -33,6 +33,8 @@ export interface Player {
   pause(): void;
   seek(song: number): void;
   setLoop(loop: [number, number] | null): void;
+  /** the output's gain (1: each track at its own gain) */
+  setVolume(gain: number): void;
   on(fn: () => void): () => void;
   dispose(): void;
 }
@@ -66,6 +68,8 @@ export class Engine implements Player {
   offset = 0;
   /** whether the calibration click came back and was measured (no click: no correction) */
   clickHeard = false;
+  /** the output's gain */
+  volume = 1;
   /** ms from pressing play (or a seek) to the sound being heard, as scheduled, the last few times */
   heardAfter: { kind: "cold" | "warm" | "seek"; decoded: boolean; ms: number }[] = [];
   decodedBytes = 0;
@@ -129,6 +133,7 @@ export class Engine implements Player {
     const ctx = new AC({ latencyHint: "interactive" });
     this.ctx = ctx;
     this.out = ctx.createGain();
+    this.out.gain.value = this.volume;
     this.out.connect(ctx.destination);
     // (iOS: a silent sample played in that same tap unlocks it)
     const s = ctx.createBufferSource();
@@ -365,6 +370,12 @@ export class Engine implements Player {
     // the playback starts again on the loop's terms: from where it is, or from the loop's start if it's outside
     const p = this.position() ?? 0;
     this.begin(this.loop && (p < this.loop[0] || p >= this.loop[1]) ? this.loop[0] : p, "seek");
+  }
+
+  setVolume(gain: number) {
+    this.volume = gain;
+    // (a short glide: a slider dragged doesn't zip)
+    if (this.ctx && this.out) this.out.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
   }
 
   /** The context time being heard now: the output's own timestamp where there is one. */

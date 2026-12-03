@@ -41,7 +41,8 @@ will live at `transmission.ghillie.wiki`, linked from each song's page on [ghill
   drawn each frame from the time the speakers are playing (the output's own timestamp), straight into the timeline's
   store, so nothing re-renders while it plays. A seek, a pause or a loop's end fades over 10 ms. A press on the
   playlist holds the playhead silent and plays on from where it's let go. The mixer's meters read each stem's level,
-  measured 30 times a second by transmit, at the time being heard. The stems join the same scheduler next.
+  measured 30 times a second by transmit, at the time being heard. The volume slider's top plays the release exactly
+  as released, and the page keeps where you leave it. The stems join the same scheduler next.
   Measured on déjà vu (headless Edge, the built site, the media site): its 13 seams each line up at lag 0, and none
   has a step bigger than the music's own around it. First sound comes 169–475 ms after a cold press (the cache
   cleared), and 70 ms after a warm one or a seek to a decoded place (30 ms of scheduling lead plus the 40 ms of

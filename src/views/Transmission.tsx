@@ -13,6 +13,21 @@ import { pianoRollLane, trackLanes, type PeaksSource } from "./lanes";
 import { Mixer } from "./Mixer";
 import { Insert } from "./Insert";
 
+const VOLUME = "open-transmission.volume"; // the listener's volume, kept between visits (dB against the release)
+
+/** The volume kept from the last visit, in dB against the release as released (0, the top, unless one was kept). */
+function keptVolume(): number {
+  try {
+    const v = localStorage.getItem(VOLUME);
+    const db = v == null ? NaN : Number(v);
+    return db >= -40 && db <= 0 ? db : 0;
+  } catch {
+    return 0; // (storage refused)
+  }
+}
+
+const volumeText = (db: number) => (db === 0 ? "as released" : `${db.toFixed(1).replace("-", "−")} dB`);
+
 const KEYS: [string, string][] = [
   ["space", "play, pause"],
   ["← →", "a beat (shift: a bar)"],
@@ -105,6 +120,26 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       document.querySelectorAll<HTMLElement>(".mixer [data-meter]").forEach((el) => (el.style.transform = "scaleX(0)"));
     };
   }, [sounding, tx, tl, tick]);
+
+  // the volume: the release at its own level at the top (it plays at its fair gain, so the output makes that up), read
+  // and written without a render
+  const releaseDb = 20 * Math.log10(manifest.gains.release);
+  const volume0 = useMemo(keptVolume, []);
+  const volumeShown = useRef<HTMLSpanElement>(null);
+  const setVolume = useCallback(
+    (db: number, keep: boolean) => {
+      engine.setVolume(10 ** ((db - releaseDb) / 20));
+      if (volumeShown.current) volumeShown.current.textContent = volumeText(db);
+      if (!keep) return;
+      try {
+        localStorage.setItem(VOLUME, String(db));
+      } catch {
+        // (storage refused: it lasts this visit)
+      }
+    },
+    [engine, releaseDb],
+  );
+  useEffect(() => setVolume(volume0, false), [setVolume, volume0]);
 
   // waveforms: fetched when a clip that needs one is drawn, then every lane in view drawn again (once a batch)
   const [peaksDrawn, setPeaksDrawn] = useState(0);
@@ -202,7 +237,6 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     onPlace?.(place());
   }, [open, loop, onPlace, place]);
 
-  const releaseDb = 20 * Math.log10(manifest.gains.release);
   return (
     <main className="tx">
       <header className="tx-head">
@@ -220,13 +254,23 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           </button>{" "}
           <span ref={where} />
           {loop && <span className="dim"> ✼ looping bars {barsBeats(clock, loop[0])}–{Math.round(loop[1] / clock.barTicks)}</span>}{" "}
-          <span className="dim">
-            ✼{" "}
-            {state === "starting"
-              ? "receiving…"
-              : `the release, as released, ${Math.abs(releaseDb).toFixed(1)} dB down to sit level with the stems (each insert's own sound comes next)`}{" "}
-            ✼ press ? for the keys
-          </span>
+          <span className="dim">✼ {state === "starting" ? "receiving…" : "the release, as released (each insert's own sound comes next)"} ✼</span>
+          <label className="volume dim">
+            volume{" "}
+            <input
+              type="range"
+              min={-40}
+              max={0}
+              step={0.5}
+              defaultValue={volume0}
+              aria-label="volume, in dB against the release as released"
+              onChange={(e) => setVolume(Number(e.currentTarget.value), true)}
+              // (let go, the keys are the page's again: space plays)
+              onPointerUp={(e) => e.currentTarget.blur()}
+            />{" "}
+            <span ref={volumeShown}>{volumeText(volume0)}</span>
+          </label>
+          <span className="dim">✼ press ? for the keys</span>
         </p>
       </header>
       {help && (

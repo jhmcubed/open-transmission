@@ -131,6 +131,10 @@ class FakePlayer implements Player {
     this.calls.push(`seek ${s.toFixed(3)}`);
     [this.song, this.t0] = [s, performance.now()];
   }
+  volume = 1;
+  setVolume(g: number) {
+    this.volume = g;
+  }
   setLoop(l: [number, number] | null) {
     this.loop = l;
     this.calls.push(`loop ${l ? l.map((x) => x.toFixed(3)).join("-") : "off"}`);
@@ -218,6 +222,38 @@ describe("playing", () => {
     fireEvent.keyDown(window, { key: " " });
     fireEvent.pointerUp(o, { clientX: 600, clientY: 10, pointerId: 1 });
     expect(player.state).toBe("idle");
+  });
+
+  it("turns the volume up to the release as released, without a render, and keeps it for the next visit", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    tx.manifest.gains.release = 0.5; // (the release played 6 dB down: the output makes it up at the top)
+    const clock = clockOf(tx.song);
+    const player = new FakePlayer();
+    let commits = 0;
+    const view = render(
+      <Profiler id="tx" onRender={() => commits++}>
+        <TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} player={player} />
+      </Profiler>,
+    );
+    try {
+      const slider = screen.getByRole("slider", { name: /volume/ });
+      expect(slider).toHaveValue("0");
+      expect(player.volume).toBeCloseTo(2, 6);
+      expect(document.querySelector(".volume")).toHaveTextContent("as released");
+      const mounted = commits;
+      fireEvent.change(slider, { target: { value: "-12" } });
+      expect(player.volume).toBeCloseTo(2 * 10 ** (-12 / 20), 6);
+      expect(document.querySelector(".volume")).toHaveTextContent("−12.0 dB");
+      expect(commits).toBe(mounted);
+      view.unmount();
+      // the next visit
+      const again = new FakePlayer();
+      render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} player={again} />);
+      expect(screen.getByRole("slider", { name: /volume/ })).toHaveValue("-12");
+      expect(again.volume).toBeCloseTo(2 * 10 ** (-12 / 20), 6);
+    } finally {
+      localStorage.clear();
+    }
   });
 
   it("loops the selection in whole bars, and keeps the loop in the place", async () => {
