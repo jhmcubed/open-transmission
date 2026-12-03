@@ -180,8 +180,13 @@ export function cut(x: Stereo, a: number, b: number, mono = false): Float32Array
 export const PEAK_BUCKETS = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
 
 /** A min/max waveform pyramid of a mono signal: for each bucket size, every bucket's lowest and highest sample as signed
- *  bytes (-127..127). Laid out as "PKS1", the bucket count, each size, then each level's [min, max] pairs in turn. */
+ *  bytes (-127..127), scaled to the signal's own loudest sample, so a quiet stem keeps its shape (linear bytes at full
+ *  scale left any stem under -42 dBFS blank). Laid out as "PKS2", that scale (float32: what 127 stands for), the bucket
+ *  count, each size, the length, then each level's [min, max] pairs in turn. */
 export function peaksPyramid(m: Float32Array, buckets = PEAK_BUCKETS): Uint8Array {
+  let scale = 0;
+  for (let i = 0; i < m.length; i++) scale = Math.max(scale, Math.abs(m[i]));
+  const g = scale > 0 ? 127 / scale : 0;
   const levels = buckets.map((size) => {
     const n = Math.ceil(m.length / size);
     const out = new Int8Array(2 * n);
@@ -191,19 +196,20 @@ export function peaksPyramid(m: Float32Array, buckets = PEAK_BUCKETS): Uint8Arra
         if (m[i] < lo) lo = m[i];
         if (m[i] > hi) hi = m[i];
       }
-      out[2 * k] = Math.max(-127, Math.round(lo * 127));
-      out[2 * k + 1] = Math.min(127, Math.round(hi * 127));
+      out[2 * k] = Math.max(-127, Math.round(lo * g));
+      out[2 * k + 1] = Math.min(127, Math.round(hi * g));
     }
     return out;
   });
-  const head = 4 + 4 + 4 * buckets.length + 4;
+  const head = 4 + 4 + 4 + 4 * buckets.length + 4;
   const body = levels.reduce((s, l) => s + l.length, 0);
   const b = new Uint8Array(head + body);
   const v = new DataView(b.buffer);
-  b.set([0x50, 0x4b, 0x53, 0x31], 0); // "PKS1"
-  v.setUint32(4, buckets.length, true);
-  buckets.forEach((s, i) => v.setUint32(8 + 4 * i, s, true));
-  v.setUint32(8 + 4 * buckets.length, m.length, true);
+  b.set([0x50, 0x4b, 0x53, 0x32], 0); // "PKS2"
+  v.setFloat32(4, scale, true);
+  v.setUint32(8, buckets.length, true);
+  buckets.forEach((s, i) => v.setUint32(12 + 4 * i, s, true));
+  v.setUint32(12 + 4 * buckets.length, m.length, true);
   let at = head;
   for (const l of levels) {
     b.set(new Uint8Array(l.buffer), at);

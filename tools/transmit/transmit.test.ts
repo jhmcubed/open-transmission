@@ -148,14 +148,19 @@ describe("transmit's signal work", () => {
   });
 
   it("writes the waveform's pyramid and the meters' envelope", () => {
-    const m = Float32Array.from({ length: 1000 }, (_, i) => (i === 300 ? 1 : i === 700 ? -0.5 : 0));
+    // a quiet signal (peaking at -60 dBFS) keeps its shape: the bytes are scaled to its own peak, the scale stored
+    const m = Float32Array.from({ length: 1000 }, (_, i) => (i === 300 ? 0.001 : i === 700 ? -0.0005 : 0));
     const b = peaksPyramid(m, [256, 512]);
     const v = new DataView(b.buffer);
-    expect(String.fromCharCode(...b.subarray(0, 4))).toBe("PKS1");
-    expect([v.getUint32(4, true), v.getUint32(8, true), v.getUint32(12, true), v.getUint32(16, true)]).toEqual([2, 256, 512, 1000]);
-    const lv0 = new Int8Array(b.buffer, 20, 8), lv1 = new Int8Array(b.buffer, 28, 4);
+    expect(String.fromCharCode(...b.subarray(0, 4))).toBe("PKS2");
+    expect(v.getFloat32(4, true)).toBeCloseTo(0.001, 6);
+    expect([v.getUint32(8, true), v.getUint32(12, true), v.getUint32(16, true), v.getUint32(20, true)]).toEqual([2, 256, 512, 1000]);
+    const lv0 = new Int8Array(b.buffer, 24, 8), lv1 = new Int8Array(b.buffer, 32, 4);
     expect([...lv0]).toEqual([0, 0, 0, 127, -63, 0, 0, 0]);
     expect([...lv1]).toEqual([0, 127, -63, 0]);
+    // and silence is silence
+    const z = peaksPyramid(new Float32Array(600), [256]);
+    expect([new DataView(z.buffer).getFloat32(4, true), ...z.subarray(20)]).toEqual([0, 0, 0, 0, 0, 0, 0]);
     const x = new Float32Array(2 * SR);
     x[2 * 100] = 1;
     x[2 * (SR / 2)] = 0.001;

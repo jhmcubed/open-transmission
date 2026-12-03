@@ -111,10 +111,12 @@ function drawClips(ctx: CanvasRenderingContext2D, v: LaneView, clips: Drawn[], c
       if (!p) peaks.want(c.insert);
       else {
         ctx.fillStyle = "rgba(255,255,255,0.75)";
-        const mid = top + room / 2, half = ((room - 2) / 2) * (p.peak > 0 ? 1 / p.peak : 1), sr = peaks.sampleRate;
+        // scaled to the track's own peak, so a quiet stem shows its shape as a loud one does
+        const mid = top + room / 2, half = (room - 2) / 2, g = p.peak > 0 ? 1 / p.peak : 0, sr = peaks.sampleRate;
         for (let px = Math.max(0, Math.floor(x0)); px < Math.min(v.w, x1); px++) {
           const ta = v.from + px * v.upp;
-          const [lo, hi] = peakRange(p, seconds(clock, ta) * sr, seconds(clock, ta + v.upp) * sr);
+          const [l, u] = peakRange(p, seconds(clock, ta) * sr, seconds(clock, ta + v.upp) * sr);
+          const lo = l * g, hi = u * g;
           if (hi - lo > 0.004) ctx.fillRect(px, mid - hi * half, 1, Math.max(1, (hi - lo) * half));
         }
       }

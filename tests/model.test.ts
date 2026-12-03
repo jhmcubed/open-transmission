@@ -7,6 +7,7 @@ import { loadTransmission, MEDIA, mediaBase, NotFound, peakRange, readPeaks } fr
 import { readPlace, routeOf, writePlace } from "../src/url.ts";
 import { pianoRollLane, trackLanes } from "../src/views/lanes.ts";
 import { BAR, madeUpFetch, madeUpManifest, madeUpPeaks, madeUpSong, ROUTE } from "./fixture.ts";
+import { peaksPyramid } from "../tools/transmit/dsp.ts";
 
 const song = madeUpSong();
 const c = clockOf(song);
@@ -139,6 +140,19 @@ describe("the loader", () => {
     expect(lo).toBeLessThan(-0.85);
     expect(peakRange(p, 0, 2000)[1]).toBeLessThan(0.3); // quiet at the start, as the tone swells
     expect(() => readPeaks(new ArrayBuffer(16))).toThrow(/peaks/);
+    // the first upload's PKS1, at full scale, still reads
+    const v1 = new Uint8Array([0x50, 0x4b, 0x53, 0x31, 1, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, 0xc1, 64, 0, 127]);
+    const p1 = readPeaks(v1.buffer);
+    expect([p1.sizes, p1.length, p1.scale, p1.peak]).toEqual([[2], 4, 1, 1]);
+    expect(peakRange(p1, 0, 2)).toEqual([-63 / 127, 64 / 127]);
+  });
+
+  it("keeps a quiet stem's shape", () => {
+    const quiet = new Float32Array(44100).map((_, i) => 0.002 * Math.sin(i / 10));
+    const p = readPeaks(peaksPyramid(quiet).slice().buffer);
+    expect(p.peak).toBeCloseTo(0.002, 4);
+    const [lo, hi] = peakRange(p, 0, 44100);
+    expect([lo / p.peak, hi / p.peak].map((x) => Math.round(x * 100) / 100)).toEqual([-1, 1]);
   });
 });
 

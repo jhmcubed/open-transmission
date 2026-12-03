@@ -131,6 +131,19 @@ export function privateStrings(c: { flp: string; release: string; stems: string;
   return [...new Set(all.filter((s) => s && s.length >= 3 && s !== "."))];
 }
 
+/** Renames a folder, trying again for a few seconds: on Windows a watcher or the indexer can hold a folder a moment. */
+function moveInto(from: string, to: string) {
+  for (let i = 0; ; i++) {
+    try {
+      return renameSync(from, to);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= 40 || !["EPERM", "EBUSY", "EACCES"].includes(code ?? "")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+}
+
 export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise<Manifest> {
   const { encode = ffEncode, loudness = ffLoudness, log = console.log } = tools;
   const c = resolveConfig(cfg);
@@ -278,7 +291,7 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
     }
     if (problems.length) throw new Stop(`the privacy check failed:\n  ${[...new Set(problems)].join("\n  ")}`);
     rmSync(c.out, { recursive: true, force: true });
-    renameSync(work, c.out);
+    moveInto(work, c.out);
     const files = walk(c.out);
     const total = files.reduce((s, f) => s + statSync(f).size, 0);
     log(`7-8. song.json ${(songText.length / 1024).toFixed(0)} KB, the privacy check clean on ${files.length} files; ${(total / 1e6).toFixed(1)} MB in all, in ${c.out}`);
