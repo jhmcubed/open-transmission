@@ -10,11 +10,17 @@ linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
 
 ## How it will be built
 
-- **The decoder.** An `.flp` is FL Studio's own binary format, undocumented, and it changes between versions. The
-  reader here will be a TypeScript port of the one ghillie's tools have used on 302 real projects, across FL 20, 24 and
-  2026. It will read channels, patterns and notes, the playlist's clips (whose size changed in FL 21 and again in FL
-  2026), and the mixer (inserts, effect slots, routing and send levels). It will run in Node, to make a transmission,
-  and in a browser worker.
+- **The decoder** ([`src/flp`](src/flp)). An `.flp` is FL Studio's own binary format, undocumented, and it changes
+  between versions. The reader here is a TypeScript port of the one ghillie's tools use, and it reads all 5,395 of the
+  projects on ghillie's computer the same way, across FL 20, 24 and 2026. It reads channels, patterns and notes, the
+  playlist's clips (whose size changed in FL 21 and again in FL 2026), track names and colours, and the mixer
+  (inserts, effect slots, routing and send levels). It has no dependencies, so it runs in Node and in a browser worker.
+- **Making a transmission** ([`tools/transmit`](tools/transmit)). From a song's project, the stems FL rendered for it
+  and its release, transmit makes the files the page plays. It checks each step before the next: the stems against
+  the project's inserts, their sum against FL's own render, and the release lined up within 10 ms. Then it sets fair
+  levels, cuts every track into segments on bar lines and encodes them, and writes `song.json` (the arrangement,
+  notes and mixer, with no paths and no plugin state) and `manifest.json`. Every file it writes is checked for paths
+  from the computer that made it.
 - **Many tracks on one clock.** Every stem and the release will be scheduled on one Web Audio clock, in short segments
   cut on bar lines, so they stay sample-aligned. Only the audio around the playhead will be decoded, inside a memory
   budget. The playhead will be read from the audio's own output time.
