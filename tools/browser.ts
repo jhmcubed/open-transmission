@@ -63,17 +63,25 @@ export async function browser(width = 1440, height = 1000) {
   const exe = BROWSERS.find((b) => b && existsSync(b));
   if (!exe) throw new Error("no Chrome or Edge found: set BROWSER to one");
   const profile = mkdtempSync(join(tmpdir(), "open-transmission-"));
-  const port = 9300 + Math.floor(Math.random() * 600);
-  const args = ["--headless=new", "--hide-scrollbars", "--no-first-run", "--mute-audio", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`];
+  // port 0: the browser picks a free one and writes it to DevToolsActivePort in its profile
+  const args = ["--headless=new", "--hide-scrollbars", "--no-first-run", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--remote-debugging-port=0", `--user-data-dir=${profile}`, `--window-size=${width},${height}`];
   if (process.env.CI) args.push("--no-sandbox"); // (Ubuntu 24.04's runners don't give Chrome its sandbox)
-  const proc = spawn(exe, [...args, "about:blank"], { stdio: "ignore" });
+  const proc = spawn(exe, [...args, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  let said = "";
+  proc.stderr?.on("data", (d) => (said = (said + d).slice(-2000)));
+  const file = join(profile, "DevToolsActivePort");
   let targets: { type: string; webSocketDebuggerUrl: string }[] = [];
-  for (let i = 0; i < 150 && !targets.some((t) => t.type === "page"); i++) {
+  for (let i = 0; i < 300 && !targets.some((t) => t.type === "page"); i++) {
     await sleep(100);
-    targets = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json(), () => []);
+    if (proc.exitCode != null) break;
+    const port = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/)[0].trim() : "";
+    if (port) targets = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json(), () => []);
   }
   const page = targets.find((t) => t.type === "page");
-  if (!page) throw new Error(`${exe} didn't start`);
+  if (!page) {
+    proc.kill();
+    throw new Error(`${exe} didn't start${proc.exitCode != null ? ` (it exited with ${proc.exitCode})` : ""}: ${said}`);
+  }
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r) => (ws.onopen = r));
   let id = 0;
