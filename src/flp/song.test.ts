@@ -104,6 +104,11 @@ describe("the song", () => {
     expect(privacyProblems(JSON.stringify({ a: "folder\\sub\\file" }))).not.toEqual([]);
     expect(privacyProblems("made by Someone", ["someone"])).toHaveLength(1);
     expect(privacyProblems("déjà vu ✼ 1:30 a/b")).toEqual([]);
+    // a recording a phone named after where it was made (made-up addresses)
+    for (const a of ["4410 Example Rd 12 14", "77 Quarry Hill Ave", "9 W 23rd St #2"])
+      expect(privacyProblems(JSON.stringify({ name: a }))).toEqual([expect.stringMatching(/^a street address/)]);
+    for (const ok of ["12 - Lane", "2 way delay", "808 st", "Insert 12", "3x Osc #2", "OTT 2 Way", "1 Lane"])
+      expect(privacyProblems(JSON.stringify({ name: ok }))).toEqual([]);
   });
 
   it("refuses a stretch that isn't one", () => {

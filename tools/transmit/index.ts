@@ -8,7 +8,9 @@
 //     "bars": "1-112",                              (or the project's saved time selection)
 //     "bounces": "<ghillie>/tools/release-kit/out/_bounces/<slug>",   (the newest stems and flat copy there), or
 //     "stems": "<a stems folder>", "flat": "<the flat copy>", "release": "<the master>",
-//     "out": "out/transmissions/deja-vu", "codec": "opus" }
+//     "out": "out/transmissions/deja-vu", "codec": "opus",
+//     "rename": { "<a name>": "<what the page calls it>" } }   (in every name it's part of; the old one then fails the
+//                                                              privacy check if it's left anywhere)
 //
 // The steps, each checked before the next; it stops on any failure and leaves no half-made transmission:
 //   1. the project read into the Song (src/flp), for the stretch named;
@@ -43,6 +45,7 @@ export interface Config {
   release?: string;
   out?: string;
   codec?: Codec;
+  rename?: Record<string, string>;
 }
 
 /** What transmit hands to ffmpeg, swappable so its tests run without it. */
@@ -86,7 +89,7 @@ export function resolveConfig(cfg: Config) {
     if (!p || !existsSync(p)) throw new Stop(`no ${what}: name it, or a record or bounces folder that has it`);
   return {
     route: cfg.route, title: (cfg.title ?? rec.title ?? cfg.route) as string, flp: flp!, release: release!, stems: stems!,
-    flat: flat!, bars: cfg.bars, codec: cfg.codec ?? "opus", out: resolve(cfg.out ?? join("out", "transmissions", cfg.route)),
+    flat: flat!, bars: cfg.bars, codec: cfg.codec ?? "opus", rename: cfg.rename ?? {}, out: resolve(cfg.out ?? join("out", "transmissions", cfg.route)),
   };
 }
 
@@ -108,14 +111,22 @@ export function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)]));
 }
 
-/** The strings no file of a transmission may carry: where things live on this computer. */
-export function privateStrings(c: { flp: string; release: string; stems: string; flat: string }, pr: ReturnType<typeof readProject>): string[] {
+/** Every string in x with each name renamed wherever it's part of one, in any case: "<old> #2" becomes "<new> #2". */
+export function renamed<T>(x: T, rename: Record<string, string>): T {
+  const pairs = Object.entries(rename).map(([from, to]) => [new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), to] as const);
+  if (!pairs.length) return x;
+  return JSON.parse(JSON.stringify(x), (_k, v) => (typeof v === "string" ? pairs.reduce((s, [re, to]) => s.replace(re, () => to), v) : v));
+}
+
+/** The strings no file of a transmission may carry: where things live on this computer, and the names renamed. */
+export function privateStrings(c: { flp: string; release: string; stems: string; flat: string; rename?: Record<string, string> }, pr: ReturnType<typeof readProject>): string[] {
   const home = homedir(), user = userInfo().username;
   const all = [
     home, home.replace(/\\/g, "/"), `Users\\${user}`, `Users/${user}`, `home/${user}`,
     c.flp, dirname(c.flp), c.release, dirname(c.release), c.stems, c.flat,
     ...pr.channels.flatMap((ch) => (ch.sample ? [ch.sample, dirname(ch.sample.replace(/\\/g, "/"))] : [])),
     ...pr.inserts.flatMap((i) => i.slots.flatMap((s) => (s.path ? [s.path] : []))),
+    ...Object.keys(c.rename ?? {}),
   ];
   return [...new Set(all.filter((s) => s && s.length >= 3 && s !== "."))];
 }
@@ -142,7 +153,7 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
       const bt = barTicks(pr);
       stretch = barsStretch(pr, Math.floor(pr.selection[0] / bt) + 1, Math.ceil(pr.selection[1] / bt));
     } else throw new Stop("the project saves no time selection: name the bars");
-    const song: Song = toSong(pr, stretch);
+    const song: Song = renamed(toSong(pr, stretch), c.rename);
     const stemInserts = song.inserts.filter((i) => i.stem).map((i) => i.index);
     log(`1. ${basename(c.flp)} (FL ${song.fl}, read in ${readMs.toFixed(0)} ms): ${song.tempo} BPM, bars ${stretch.firstBar}-${stretch.lastBar} ` +
       `(${stretch.seconds.toFixed(2)} s), ${song.clips.length} clips, ${song.channels.length} channels, ${song.inserts.length} inserts, ${stemInserts.length} with stems`);

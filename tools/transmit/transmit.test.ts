@@ -11,7 +11,7 @@ import { item, note, project } from "../../src/flp/write.ts";
 import type { Manifest, Song } from "../../src/transmission/types.ts";
 import { bestLag, correlationAt, crossCorrelation, cut, dbOf, envelope, findLag, frames, isMono, mid, peaksPyramid, planSegments, segmentBars } from "./dsp.ts";
 import { decode, haveFfmpeg, type Codec } from "./encode.ts";
-import { transmit, Stop, walk, type Config, type Tools } from "./index.ts";
+import { renamed, transmit, Stop, walk, type Config, type Tools } from "./index.ts";
 import { readWav, writeWav } from "./wav.ts";
 
 const SR = 44100, BAR = 384, BARS = 16, N = BARS * SR; // 240 BPM in 4/4: a bar a second
@@ -271,6 +271,7 @@ describe("transmit", () => {
     ["the stems don't add up to the flat copy", { flip: 2 }, /don't add up to FL's flat copy/],
     ["the release is out by more than 10 ms", { lag: 1000 }, /doesn't line up with the stems within ±10 ms: it matches best 1000 frames/],
     ["a name would carry a path", { insertName: "D:\\bounces\\bass" }, /the privacy check failed/],
+    ["a name is a street address", { insertName: "4410 Example Rd 12 14" }, /a street address/],
   ];
   for (const [what, o, msg] of stops) {
     it(`stops, leaving nothing, when ${what}`, async () => {
@@ -281,6 +282,18 @@ describe("transmit", () => {
       expect(existsSync(`${bad.cfg.out}.making`)).toBe(false);
     });
   }
+
+  it("renames what the config says to, everywhere, and checks the old name is gone", async () => {
+    expect(renamed({ a: "4410 Example Rd 12 14 #2", b: ["x 4410 example rd 12 14"], n: 3, z: null }, { "4410 Example Rd 12 14": "outside ambience" }))
+      .toEqual({ a: "outside ambience #2", b: ["x outside ambience"], n: 3, z: null });
+    expect(renamed({ a: "a.b (c) $1" }, { "a.b (c)": "$&d" })).toEqual({ a: "$&d $1" }); // the name taken as it's written
+    const addr = make("renamed", { insertName: "4410 Example Rd 12 14" });
+    const r = await transmit({ ...addr.cfg, rename: { "4410 Example Rd 12 14": "outside ambience" } }, fake);
+    expect(r.stems[0].name).toBe("outside ambience");
+    const text = walk(addr.cfg.out!).filter((f) => f.endsWith(".json")).map((f) => readFileSync(f, "utf8")).join();
+    expect(text).toContain("outside ambience");
+    expect(text).not.toMatch(/Example Rd/i);
+  });
 
   it("takes the project's time selection when no bars are named, and the newest stems from a bounces folder", async () => {
     const dir = join(root, "bounces");
