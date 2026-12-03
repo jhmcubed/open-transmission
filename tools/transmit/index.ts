@@ -9,8 +9,9 @@
 //     "bounces": "<ghillie>/tools/release-kit/out/_bounces/<slug>",   (the newest stems and flat copy there), or
 //     "stems": "<a stems folder>", "flat": "<the flat copy>", "release": "<the master>",
 //     "out": "out/transmissions/deja-vu", "codec": "opus",
-//     "rename": { "<a name>": "<what the page calls it>" } }   (in every name it's part of; the old one then fails the
+//     "rename": { "<a name>": "<what the page calls it>" },    (in every name it's part of; the old one then fails the
 //                                                              privacy check if it's left anywhere)
+//     "kit": "<ghillie>/tools/release-kit/out/drum-kit/projects/<slug>" }   (the drum kit's takes: each drum channel's hit)
 //
 // The steps, each checked before the next; it stops on any failure and leaves no half-made transmission:
 //   1. the project read into the Song (src/flp), for the stretch named;
@@ -19,7 +20,7 @@
 //   4. the release lined up with the stems by cross-correlation, within ±10 ms;
 //   5. the fair levels: the stems' sum under -1 dBTP, the release turned down to its loudness (turn-down only);
 //   6. segments on bar lines (silent ones left out, mono where it is), encoded one by one, named by their hash;
-//   7. peaks, the meters' envelopes, the calibration click, song.json and manifest.json;
+//   7. peaks, the meters' envelopes, the calibration click, the drum hits, song.json and manifest.json;
 //   8. the privacy check on every file written.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -28,7 +29,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { barTicks, readProject } from "../../src/flp/project.ts";
 import { barsStretch, toSong } from "../../src/flp/song.ts";
 import { privacyProblems } from "../../src/transmission/privacy.ts";
-import type { Manifest, Segment, Song } from "../../src/transmission/types.ts";
+import type { Hit, Manifest, Segment, Song } from "../../src/transmission/types.ts";
 import { bestLag, correlationAt, cut, dbOf, envelope, findLag, isMono, mid, peak, peaksPyramid, planSegments, segmentBars, type SegmentPlan } from "./dsp.ts";
 import { CODECS, encode as ffEncode, loudness as ffLoudness, type Codec, type Loudness } from "./encode.ts";
 import { readWav, writeWav } from "./wav.ts";
@@ -46,6 +47,7 @@ export interface Config {
   out?: string;
   codec?: Codec;
   rename?: Record<string, string>;
+  kit?: string;
 }
 
 /** What transmit hands to ffmpeg, swappable so its tests run without it. */
@@ -87,9 +89,10 @@ export function resolveConfig(cfg: Config) {
   }
   for (const [what, p] of Object.entries({ project: flp, release, stems, "flat copy": flat }))
     if (!p || !existsSync(p)) throw new Stop(`no ${what}: name it, or a record or bounces folder that has it`);
+  if (cfg.kit && !existsSync(join(cfg.kit, "manifest.json"))) throw new Stop("the kit folder named has no manifest.json: the drum kit hasn't rendered this project");
   return {
     route: cfg.route, title: (cfg.title ?? rec.title ?? cfg.route) as string, flp: flp!, release: release!, stems: stems!,
-    flat: flat!, bars: cfg.bars, codec: cfg.codec ?? "opus", rename: cfg.rename ?? {}, out: resolve(cfg.out ?? join("out", "transmissions", cfg.route)),
+    flat: flat!, bars: cfg.bars, codec: cfg.codec ?? "opus", rename: cfg.rename ?? {}, kit: cfg.kit, out: resolve(cfg.out ?? join("out", "transmissions", cfg.route)),
   };
 }
 
@@ -119,11 +122,11 @@ export function renamed<T>(x: T, rename: Record<string, string>): T {
 }
 
 /** The strings no file of a transmission may carry: where things live on this computer, and the names renamed. */
-export function privateStrings(c: { flp: string; release: string; stems: string; flat: string; rename?: Record<string, string> }, pr: ReturnType<typeof readProject>): string[] {
+export function privateStrings(c: { flp: string; release: string; stems: string; flat: string; kit?: string; rename?: Record<string, string> }, pr: ReturnType<typeof readProject>): string[] {
   const home = homedir(), user = userInfo().username;
   const all = [
     home, home.replace(/\\/g, "/"), `Users\\${user}`, `Users/${user}`, `home/${user}`,
-    c.flp, dirname(c.flp), c.release, dirname(c.release), c.stems, c.flat,
+    c.flp, dirname(c.flp), c.release, dirname(c.release), c.stems, c.flat, c.kit ?? "",
     ...pr.channels.flatMap((ch) => (ch.sample ? [ch.sample, dirname(ch.sample.replace(/\\/g, "/"))] : [])),
     ...pr.inserts.flatMap((i) => i.slots.flatMap((s) => (s.path ? [s.path] : []))),
     ...Object.keys(c.rename ?? {}),
@@ -166,7 +169,8 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
       const bt = barTicks(pr);
       stretch = barsStretch(pr, Math.floor(pr.selection[0] / bt) + 1, Math.ceil(pr.selection[1] / bt));
     } else throw new Stop("the project saves no time selection: name the bars");
-    const song: Song = renamed(toSong(pr, stretch), c.rename);
+    const named = toSong(pr, stretch);
+    const song: Song = renamed(named, c.rename);
     const stemInserts = song.inserts.filter((i) => i.stem).map((i) => i.index);
     log(`1. ${basename(c.flp)} (FL ${song.fl}, read in ${readMs.toFixed(0)} ms): ${song.tempo} BPM, bars ${stretch.firstBar}-${stretch.lastBar} ` +
       `(${stretch.seconds.toFixed(2)} s), ${song.clips.length} clips, ${song.channels.length} channels, ${song.inserts.length} inserts, ${stemInserts.length} with stems`);
@@ -268,6 +272,7 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
     const cal = new Float32Array(2 * Math.round(CAL.seconds * sr));
     cal[2 * CAL.clickAt] = cal[2 * CAL.clickAt + 1] = 0.9;
     writeFileSync(join(work, `cal.${codec.ext}`), await encode(cal, 2, sr, c.codec, tmp, "cal"));
+    const hits = c.kit ? await drumHits(c.kit, named, work, (x, ch, rate, name) => encode(x, ch, rate, c.codec, tmp, name), codec.ext, log) : [];
     const manifest: Manifest = {
       format: 1, route: c.route, title: c.title, rights: RIGHTS, codec: c.codec, ext: codec.ext, sampleRate: sr, frames: N,
       segmentBars: segBars, overlap: OVERLAP_S, release, stems,
@@ -275,6 +280,7 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
       levels: { stemsLufs: ls.lufs, stemsTruePeak: ls.truePeak, releaseLufs: lr.lufs, releaseTruePeak: lr.truePeak },
       env: { file: "env.bin", fps: ENV_FPS, inserts: stems.map((s) => s.insert) },
       calibration: { file: `cal.${codec.ext}`, sampleRate: sr, clickAt: CAL.clickAt },
+      ...(hits.length ? { hits } : {}),
       checks: { stemsMatchSong: true, sumCorrelation: at0, sumLag: best.lag, releaseLag: lined.lag, releaseCorrelation: lined.correlation, privacy: [] },
     };
 
@@ -302,6 +308,41 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** Each drum channel's hit from ghillie's drum kit (its manifest.json and takes/<sound>/): copy 1's first take, the
+ *  sound through its own insert after its fader. A sound is taken only when every channel it names is in the song, by
+ *  the same name (before any rename), so a kit rendered from another version of the project can't put in the wrong
+ *  sound; one with no take (it came out silent) is left out. */
+export async function drumHits(
+  kit: string, song: Song, work: string,
+  enc: (pcm: Float32Array, channels: 1 | 2, sampleRate: number, name: string) => Promise<Uint8Array>, ext: string, log: (s: string) => void,
+): Promise<Hit[]> {
+  const sounds: { id: string; label: string; channels: number[] }[] = JSON.parse(readFileSync(join(kit, "manifest.json"), "utf8")).sounds ?? [];
+  const same = (s: string) => s.replace(/\s+/gu, " ").trim();
+  const names = new Map(song.channels.map((ch) => [ch.index, same(ch.name)]));
+  const hits: Hit[] = [], left: string[] = [];
+  for (const s of sounds) {
+    const ours = s.channels.map((k) => names.get(k));
+    const label = same(s.label);
+    const matches = ours.every((n) => n !== undefined) && (ours.length === 1 ? label === ours[0] : label === `${ours.length} layers: ${ours.join(" + ")}`);
+    const dir = join(kit, "takes", s.id);
+    const take = matches && existsSync(dir) ? readdirSync(dir).find((f) => f.endsWith("_channel_take1.wav")) : undefined;
+    if (!take) {
+      left.push(`channel ${s.channels.join("+")} (${matches ? "no take" : "not this project's"})`);
+      continue;
+    }
+    const w = readWav(join(dir, take));
+    const mono = isMono(w.data, 0, w.frames);
+    const data = await enc(cut(w.data, 0, w.frames, mono), mono ? 1 : 2, w.sampleRate, `hit-${s.channels.join("-")}`);
+    const file = `hit/${createHash("sha256").update(data).digest("hex").slice(0, 16)}.${ext}`;
+    mkdirSync(join(work, "hit"), { recursive: true });
+    writeFileSync(join(work, file), data);
+    hits.push({ channels: s.channels, file, seconds: w.frames / w.sampleRate, mono, bytes: data.length });
+  }
+  hits.sort((a, b) => a.channels[0] - b.channels[0]);
+  log(`7. ${hits.length} drum hits from the kit${left.length ? `; left out: ${left.join(", ")}` : ""}`);
+  return hits;
 }
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("tools/transmit/index.ts")) {

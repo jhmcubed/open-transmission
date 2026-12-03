@@ -152,6 +152,12 @@ class FakePlayer implements Player {
   stemAt(i: number): StemState {
     return this.arriving.has(i) ? "arriving" : "ready";
   }
+  /** the channels whose hit was asked for */
+  hits: number[] = [];
+  async hit(c: number) {
+    this.hits.push(c);
+    return true;
+  }
   limit = 0;
   limiting() {
     return this.heard === "stems" && this.state === "playing" ? this.limit : 0;
@@ -277,6 +283,20 @@ describe("playing", () => {
     } finally {
       localStorage.clear();
     }
+  });
+
+  it("plays a drum channel's hit from the insert it plays into, and offers none where there isn't one", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    const clock = clockOf(tx.song);
+    const player = new FakePlayer();
+    render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "?i=2")} player={player} />);
+    const kick = screen.getByRole("region", { name: "insert 2: kick" });
+    fireEvent.click(within(kick).getByRole("button", { name: "play kick's hit" }));
+    expect(player.hits).toEqual([0]);
+    expect(player.state).toBe("idle"); // (a hit plays over whatever plays: it starts nothing)
+    fireEvent.click(screen.getByRole("button", { name: /^3 snare/ }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "insert 3: snare" })).toBeInTheDocument());
+    expect(within(screen.getByRole("region", { name: "insert 3: snare" })).queryByRole("button", { name: /hit/ })).toBeNull();
   });
 
   it("loops the selection in whole bars, and keeps the loop in the place", async () => {

@@ -103,6 +103,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   useEffect(() => engine.setMix(soundingSet), [engine, soundingSet]);
   const onMix = useCallback((kind: "solo" | "mute", insert: number) => setMix((m) => toggleMix(m, kind, insert)), []);
   const onTouch = useCallback(() => engine.warm(tl.get().t * tick), [engine, tl, tick]);
+  const hitChannels = useMemo(() => new Set((tx.manifest.hits ?? []).flatMap((h) => h.channels)), [tx]);
+  const onHit = useCallback((channel: number) => void engine.hit(channel), [engine]);
 
   // a stem that sounds but hasn't arrived where the playhead is: its row says so (written into the rows, no render)
   useEffect(() => {
@@ -383,7 +385,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       <div className="desk">
         <Mixer song={song} open={open} onOpen={setOpen} metered={metered} mix={mix} mixable={mixable} quiet={quiet} onMix={onMix} onTouch={onTouch} />
         {open != null ? (
-          <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} />
+          <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} hits={hitChannels} onHit={onHit} />
         ) : (
           <p className="insert dim">open an insert to see its chain, what plays into it and its notes.</p>
         )}

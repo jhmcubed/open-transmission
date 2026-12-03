@@ -301,6 +301,46 @@ describe("transmit", () => {
     expect(text).not.toMatch(/Example Rd/i);
   });
 
+  it("takes each drum channel's hit from the kit, only where the kit's channels are this song's, and uploads them", async () => {
+    const made = make("hits");
+    const kit = join(made.dir, "kit");
+    const sounds = [
+      { id: "ch2", label: "perc", channels: [2] }, // this song's perc: taken (mono)
+      { id: "layers-0-1", label: "2 layers: bass + pad", channels: [0, 1] }, // both layers: taken (stereo)
+      { id: "ch9", label: "snare", channels: [9] }, // no channel 9 here
+      { id: "ch0", label: "kick", channels: [0] }, // channel 0 is the bass: another project's kit
+      { id: "ch1", label: "pad", channels: [1] }, // no take (it came out silent)
+    ];
+    mkdirSync(kit, { recursive: true });
+    writeFileSync(join(kit, "manifest.json"), JSON.stringify({ sounds }));
+    const perc = new Float32Array(2 * 2205), both = new Float32Array(2 * 4410);
+    for (let i = 0; i < 2205; i++) perc[2 * i] = perc[2 * i + 1] = Math.exp(-i / 300) * Math.sin(i / 3);
+    for (let i = 0; i < 4410; i++) [both[2 * i], both[2 * i + 1]] = [0.5 * Math.sin(i / 9), 0.4 * Math.sin(i / 7)];
+    for (const [id, x] of [["ch2", perc], ["layers-0-1", both], ["ch9", perc], ["ch0", perc]] as const) {
+      mkdirSync(join(kit, "takes", id), { recursive: true });
+      writeWav(join(kit, "takes", id, `song_x-01_chain_take1.wav`), new Float32Array(x.length), SR); // (copy 2: not this one)
+      writeWav(join(kit, "takes", id, `song_x-01_channel_take1.wav`), x, SR);
+    }
+    const lines: string[] = [];
+    const tx = join(made.dir, "transmissions");
+    const m = await transmit({ ...made.cfg, out: join(tx, "test-song"), kit }, { ...fake, log: (l) => lines.push(l) });
+    expect(m.hits!.map((h) => [h.channels, h.mono, h.seconds])).toEqual([[[0, 1], false, 0.1], [[2], true, 0.05]]);
+    expect(lines.find((l) => l.startsWith("7. "))).toBe("7. 2 drum hits from the kit; left out: channel 9 (not this project's), channel 0 (not this project's), channel 1 (no take)");
+    for (const [h, x] of [[m.hits![0], both], [m.hits![1], perc]] as const) {
+      expect(h.file).toMatch(/^hit\/[0-9a-f]{16}\.webm$/);
+      const b = readFileSync(join(tx, "test-song", h.file));
+      expect(b.length).toBe(h.bytes);
+      const { channels, pcm } = unfake(b);
+      expect(channels).toBe(h.mono ? 1 : 2);
+      expect(Array.from(pcm)).toEqual(Array.from(h.mono ? x.filter((_, i) => i % 2 === 0) : x));
+    }
+    const media = join(made.dir, "media");
+    buildMedia(tx, media);
+    expect(existsSync(join(media, "test-song", m.hits![0].file))).toBe(true);
+    expect(HEADERS).toMatch(/\/:route\/hit\/\*\n {2}Cache-Control: public, max-age=31536000, immutable/);
+    await expect(transmit({ ...made.cfg, kit: join(made.dir, "nowhere") }, fake)).rejects.toThrow(/no manifest\.json/);
+  });
+
   it("takes the project's time selection when no bars are named, and the newest stems from a bounces folder", async () => {
     const dir = join(root, "bounces");
     const src = make("for-bounces");

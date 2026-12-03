@@ -113,7 +113,19 @@ export interface Manifest {
   levels: { stemsLufs: number; stemsTruePeak: number; releaseLufs: number; releaseTruePeak: number };
   env: { file: string; fps: number; inserts: number[] }; // the meters: a byte per insert per frame, insert by insert
   calibration: { file: string; sampleRate: number; clickAt: number };
+  /** the drum hits: a drum channel's one-shot from ghillie's drum kit, if its transmission has them */
+  hits?: Hit[];
   checks: Checks;
+}
+
+/** One hit of a drum channel (both layers of a layered one), as the kit took it: through its own insert, after its
+ *  fader, the Master's effects off. It plays at the stems' gain, as loud as that insert's stem. */
+export interface Hit {
+  channels: number[];
+  file: string; // named by its content's hash, as segments are
+  seconds: number;
+  mono: boolean;
+  bytes: number;
 }
 
 export interface Track {

@@ -88,6 +88,8 @@ button { font: inherit; color: inherit; }
 .insert .close:hover { color: var(--teal); }
 .chain, .chans { margin: 0; padding: 0; list-style: none; }
 .chain .off, .chans .off { color: var(--dim); }
+.chans .hit { font: inherit; font-size: 0.85em; color: var(--lime); background: none; border: 1px solid currentColor; border-radius: 3px; padding: 0 0.4em; margin-left: 0.2em; cursor: pointer; }
+.chans .hit:hover, .chans .hit:focus-visible { color: var(--teal); outline: none; }
 .chans .sw { display: inline-block; width: 0.7em; height: 0.7em; vertical-align: baseline; margin-right: 0.2em; background: var(--faint); }
 
 footer { margin-top: 2rem; font-size: 12px; }

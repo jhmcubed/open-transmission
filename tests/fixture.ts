@@ -66,6 +66,7 @@ export function madeUpManifest(song: Song): Manifest {
     levels: { stemsLufs: -14, stemsTruePeak: -1, releaseLufs: -14, releaseTruePeak: -1 },
     env: { file: "env.bin", fps: 30, inserts: song.inserts.filter((i) => i.stem).map((i) => i.index) },
     calibration: { file: "cal.webm", sampleRate: 48000, clickAt: 4800 },
+    hits: [{ channels: [0], file: "hit/kick.webm", seconds: 0.2, mono: true, bytes: madeUpClick(48000, 480).length }],
     checks: { stemsMatchSong: true, sumCorrelation: 1, sumLag: 0, releaseLag: 0, releaseCorrelation: 1, privacy: [] },
   };
 }
@@ -115,6 +116,7 @@ export function madeUpFiles(): Map<string, Uint8Array | string> {
   });
   files.set(manifest.env.file, env);
   files.set(manifest.calibration.file, madeUpClick(manifest.calibration.sampleRate, manifest.calibration.clickAt));
+  files.set("hit/kick.webm", madeUpClick(48000, 480)); // the kick's hit (a click: a browser decodes what the bytes are)
   return files;
 }
 

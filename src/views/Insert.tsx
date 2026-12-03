@@ -2,8 +2,19 @@ import { memo } from "react";
 import { faderPct, panText, rgb } from "../transmission/model";
 import type { Song } from "../transmission/types";
 
-/** An insert opened: what it is, where it sends, its chain in slot order and the channels that play into it. */
-export const Insert = memo(function Insert({ song, index, notes, onClose }: { song: Song; index: number; notes: number; onClose(): void }) {
+interface Props {
+  song: Song;
+  index: number;
+  notes: number;
+  onClose(): void;
+  /** the channels with a drum hit, and what plays one */
+  hits?: Set<number>;
+  onHit?(channel: number): void;
+}
+
+/** An insert opened: what it is, where it sends, its chain in slot order and the channels that play into it (a drum
+ *  channel's hit with them, from ghillie's drum kit). */
+export const Insert = memo(function Insert({ song, index, notes, onClose, hits, onHit }: Props) {
   const ins = song.inserts.find((i) => i.index === index);
   if (!ins) return null;
   const names = new Map(song.inserts.map((i) => [i.index, i.name]));
@@ -54,6 +65,11 @@ export const Insert = memo(function Insert({ song, index, notes, onClose }: { so
           {chans.map((c) => (
             <li key={c.index} className={c.on ? "" : "off"}>
               <span className="sw" style={{ background: rgb(c.color) ?? undefined }} /> {c.name}{" "}
+              {onHit && hits?.has(c.index) && (
+                <button type="button" className="hit" aria-label={`play ${c.name}'s hit`} title="one hit of it, alone, as it leaves this insert (from ghillie's drum kit)" onClick={() => onHit(c.index)}>
+                  ▶ hit
+                </button>
+              )}{" "}
               <span className="dim">
                 ✼ {c.kind}
                 {c.generator && c.generator !== c.name ? ` ✼ ${c.generator}` : ""}

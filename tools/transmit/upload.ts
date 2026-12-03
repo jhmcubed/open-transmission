@@ -20,8 +20,8 @@ export const MAX_FILE = 25 * 1024 * 1024; // Pages' limits on the free plan
 export const MAX_FILES = 20_000;
 
 /** The site's headers: anyone may fetch the files (the page lives at more than one address, and they're public
- *  anyway), segments are cached for good (their names are their content's hash; the rest revalidates), and search
- *  engines leave the raw files alone. */
+ *  anyway), segments and drum hits are cached for good (their names are their content's hash; the rest revalidates),
+ *  and search engines leave the raw files alone. */
 export const HEADERS = `# Open transmission's media. ${RIGHTS}
 /*
   Access-Control-Allow-Origin: *
@@ -30,6 +30,9 @@ export const HEADERS = `# Open transmission's media. ${RIGHTS}
   X-Robots-Tag: noindex
 
 /:route/seg/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/:route/hit/*
   Cache-Control: public, max-age=31536000, immutable
 `;
 
@@ -73,6 +76,7 @@ export function buildMedia(transmissions: string, media: string) {
       want.set(t.peaks, null);
       for (const g of t.segments) want.set(g.file, g.bytes);
     }
+    for (const h of m.hits ?? []) want.set(h.file, h.bytes);
     for (const [f, bytes] of want) {
       const p = join(dir, f);
       if (!existsSync(p)) problems.push(`${route}/${f} is missing`);

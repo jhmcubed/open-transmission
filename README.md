@@ -2,11 +2,13 @@
 
 **A ghillie song's FL Studio project, played in the browser.** The song's arrangement is drawn from its own `.flp`
 in time with the music. Every mixer insert can be soloed or muted from the stem FL rendered for it, and opening one
-shows its plugin chain and its notes in a piano roll. In ghillie's lore it's a transmission, declassified.
+shows its plugin chain, its notes in a piano roll and, for a drum, one hit of it alone. In ghillie's lore it's a
+transmission, declassified.
 
 **Being built.** The first transmission is déjà vu, and mud follows. déjà vu plays now at
 [open-transmission.pages.dev/deja-vu](https://open-transmission.pages.dev/deja-vu): the release, and every insert's
-own stem to solo and mute, in time with its arrangement and its mixer's meters, with any insert opened. It will live
+own stem to solo and mute, in time with its arrangement and its mixer's meters, with any insert opened and its drums'
+hits. It will live
 at `transmission.ghillie.wiki`, linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
 
 ## How it's built
@@ -22,9 +24,11 @@ at `transmission.ghillie.wiki`, linked from each song's page on [ghillie.wiki](h
   levels, cuts every track into segments on bar lines and encodes them, and writes `song.json` (the arrangement,
   notes and mixer, with no paths and no plugin state) and `manifest.json`. Each stem's waveform is scaled to its own
   loudest point (the scale is in the file), so a quiet one, like déjà vu's outside ambience at −64 dBFS, still shows
-  its shape. Every file it writes is checked for paths
-  from the computer that made it, and for street addresses. `npm run transmit -- --config <song.json>` makes one, and
-  `npm run upload` puts every one made on the media site.
+  its shape. Given the folder ghillie's drum kit rendered for the project, it adds each drum channel's hit: one take
+  of it through its own insert, after its fader, taken only where the kit's channels are the song's by name. Names can
+  be changed for the page (the config's `rename`), and a name changed is then checked to be gone from every file, as
+  paths from the computer that made it and street addresses are. `npm run transmit -- --config <song.json>` makes
+  one, and `npm run upload` puts every one made on the media site.
 - **The page** ([`src/views`](src/views)). A transmission opens at its own address, such as `/deja-vu`. Across the
   top is the arrangement: a lane for each playlist track, under a ruler in bars and beats. A pattern clip shows its
   notes small inside it, and an audio clip shows its insert's waveform. Below is the mixer as a tree, each insert
@@ -76,6 +80,10 @@ at `transmission.ghillie.wiki`, linked from each song's page on [ghillie.wiki](h
   - the whole song, start to end, fetches 1.6 MB of audio as the release (its 14 segments). As every stem it's
     22.0 MB in 289 fetches: the song has 281 segment files (21.6 MB), and the budget let a few go that came back.
     Decoded audio peaked at 254 MB. Both listens: 0 late, 0 failed.
+- **The drum hits** ([`src/views/Insert.tsx`](src/views/Insert.tsx)). An insert opened lists the channels that play
+  into it, and a drum channel among them has ▶ hit: one hit of it, alone, as it leaves that insert, played over
+  whatever plays, through the stems' limiter at the stems' level. déjà vu has 14, from its kicks to its knock, 72 KB
+  in all, fetched only when one's pressed.
 - **The timeline** is already its own package: [`jhmcubed/timeline`](https://github.com/jhmcubed/timeline), the
   engine that came out of [Debrief](https://github.com/jhmcubed/debrief), so both use one. It's one store for the
   playhead and the view, canvas lanes, zoom, pan and keys. Moving the playhead redraws one overlay canvas, with no React render.

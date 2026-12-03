@@ -66,6 +66,12 @@ try {
   await b.js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
   await b.until(`!location.search.includes("solo=")`, 3000).catch(() => {});
   check(await b.js(`window.transmission.engine.heard === "release" && document.querySelector('.heard').textContent.startsWith("the release, as released") && !location.search.includes("solo=")`), "Esc: the release again");
+  // a drum channel's hit, from the insert it plays into
+  await b.js(`[...document.querySelectorAll('.mixer .ins')].find((e) => e.textContent.startsWith('2 kick')).click()`);
+  await b.until(`!!document.querySelector('[aria-label="play kick\\'s hit"]')`, 3000).catch(() => {});
+  await b.js(`document.querySelector('[aria-label="play kick\\'s hit"]').click()`);
+  await b.until(`window.transmission.engine.hitsPlayed === 1`, 5000).catch(() => {});
+  check(await b.js(`window.transmission.engine.hitsPlayed === 1`) && media.asked.includes(`${prefix}hit/kick.webm`), "a drum channel's hit plays from its insert");
   check(b.errors.length === 0, `nothing thrown or logged as an error${b.errors.length ? `: ${b.errors.join(" | ")}` : ""}`);
 
   await b.go(`${web.url}/${ROUTE}/?${m}`);

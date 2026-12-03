@@ -74,6 +74,8 @@ export interface Player {
   stemAt(insert: number, song: number): StemState;
   /** dB the limiter is taking off the stems now (0 when it isn't) */
   limiting(): number;
+  /** a drum channel's hit, over whatever plays: false when it has none or it didn't arrive */
+  hit(channel: number): Promise<boolean>;
   on(fn: () => void): () => void;
   dispose(): void;
 }
@@ -189,6 +191,8 @@ export class Engine implements Player {
   pathDelay = 0;
   /** whether the limiter is the worklet (not the browser's compressor) */
   worklet = false;
+  /** drum hits played */
+  hitsPlayed = 0;
   readonly tracks: EngineTrack[];
   private stemTracks: number[];
   private byInsert = new Map<number, number>();
@@ -218,6 +222,8 @@ export class Engine implements Player {
   private cue = 0; // where the playhead is while nothing plays
   private subs = new Set<() => void>();
   private lastPrune = 0;
+  private matched: number; // the stems' gain against the release's
+  private hits = new Map<string, Promise<AudioBuffer | null>>();
 
   constructor(tx: Transmission, get: typeof fetch = fetch) {
     this.tx = tx;
@@ -225,7 +231,7 @@ export class Engine implements Player {
     this.get = (input, init) => get(input, init);
     const m = tx.manifest;
     this.length = m.frames / m.sampleRate;
-    const matched = m.gains.release > 0 ? m.gains.stems / m.gains.release : 1;
+    const matched = (this.matched = m.gains.release > 0 ? m.gains.stems / m.gains.release : 1);
     this.tracks = [trackOf("release", m.release, m.sampleRate, 1), ...m.stems.map((s) => trackOf(`stem ${s.insert}`, s, m.sampleRate, matched, s.insert))];
     this.stemTracks = this.tracks.map((_, t) => t).filter((t) => t > 0);
     this.tracks.forEach((t, i) => t.insert != null && this.byInsert.set(t.insert, i));
@@ -560,16 +566,21 @@ export class Engine implements Player {
     }
   }
 
-  play(song: number) {
+  /** The context, woken in the tap that asks for sound (iOS: a silent sample played then unlocks it). */
+  private awake(): AudioContext {
     const ctx = this.context();
     if (ctx.state !== "running") {
-      // (iOS: a silent sample played in the tap that asks for sound unlocks it)
       const s = ctx.createBufferSource();
       s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
       s.connect(ctx.destination);
       s.start();
       void ctx.resume();
     }
+    return ctx;
+  }
+
+  play(song: number) {
+    this.awake();
     this.ended = false;
     if (this.loop && (song < this.loop[0] || song >= this.loop[1])) song = this.loop[0];
     this.settle();
@@ -831,6 +842,35 @@ export class Engine implements Player {
     } else plays.forEach(({ t }) => level(g, t, 1, 0, 0));
     for (const p of list) if (this.buffers.has(`${p.track}:${p.seg}`)) this.startPiece(p, p.a - from, off, g.track[p.track]);
     return off.startRendering();
+  }
+
+  async hit(channel: number): Promise<boolean> {
+    const h = this.tx.manifest.hits?.find((x) => x.channels.includes(channel));
+    if (!h) return false;
+    const ctx = this.awake();
+    let buf = this.hits.get(h.file);
+    if (!buf) {
+      buf = this.get(this.tx.base + h.file)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((b) => ctx.decodeAudioData(b))
+        .catch(() => null);
+      this.hits.set(h.file, buf);
+    }
+    const [b] = await Promise.all([buf, this.limiterIn]);
+    if (!b) this.hits.delete(h.file); // (asked for again next time)
+    if (!b || this.ctx !== ctx || !this.graph) return false;
+    // into the stems' limiter at the stems' gain, as loud as the insert's stem
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = b;
+    g.gain.value = this.matched;
+    src.connect(g).connect(this.graph.stems);
+    src.onended = () => {
+      src.disconnect();
+      g.disconnect();
+    };
+    src.start();
+    this.hitsPlayed++;
+    return true;
   }
 
   dispose() {
