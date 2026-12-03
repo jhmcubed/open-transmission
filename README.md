@@ -9,12 +9,12 @@ muted, from the stem FL rendered for it, and opening one shows its plugin chain,
 drum, one hit of it alone. The reader is ghillie's own, written for his projects and checked against every one of
 them. In ghillie's lore it's a transmission, declassified.
 
-**[open-transmission.pages.dev/deja-vu](https://open-transmission.pages.dev/deja-vu)**. Try it with
-[the kick opened](https://open-transmission.pages.dev/deja-vu?t=33.1&i=80),
-[the drums alone](https://open-transmission.pages.dev/deja-vu?t=33.1&solo=114),
-[the vocals alone](https://open-transmission.pages.dev/deja-vu?t=33.1&solo=78),
-[everything but the drums](https://open-transmission.pages.dev/deja-vu?t=33.1&mute=114) or
-[bars 33 to 40 on a loop](https://open-transmission.pages.dev/deja-vu?t=33.1&loop=33-40).
+**[transmission.ghillie.wiki/deja-vu](https://transmission.ghillie.wiki/deja-vu)**. Try it with
+[the kick opened](https://transmission.ghillie.wiki/deja-vu?t=33.1&i=80),
+[the drums alone](https://transmission.ghillie.wiki/deja-vu?t=33.1&solo=114),
+[the vocals alone](https://transmission.ghillie.wiki/deja-vu?t=33.1&solo=78),
+[everything but the drums](https://transmission.ghillie.wiki/deja-vu?t=33.1&mute=114) or
+[bars 33 to 40 on a loop](https://transmission.ghillie.wiki/deja-vu?t=33.1&loop=33-40).
 
 ![open transmission playing déjà vu from bar 33: the playhead crosses the arrangement's 25 rows of clips, with notes and waveforms inside them, and the mixer's meters move; insert 80, the kick, is opened, showing its chain and a piano roll of its notes; then it's soloed, the line above the arrangement changes to "the stems: soloed kick" and every other insert in the mixer goes quiet](docs/open-transmission.webp)
 
@@ -84,7 +84,8 @@ Firefox too); Safari and iOS haven't been tried yet.
   the view, canvas lanes, zoom, pan and keys.
 - **The stack:** React 19, TypeScript (strict), Vite, Vitest and Testing Library, Web Audio and an AudioWorklet.
   GitHub Actions checks every push, including the built site in a headless browser, and Cloudflare Pages deploys
-  `main`. The music is served from its own Pages site and is never in this repository.
+  `main` to [transmission.ghillie.wiki](https://transmission.ghillie.wiki) (also open-transmission.pages.dev). The
+  music is served from its own Pages site and is never in this repository.
 
 ## The decoder's story
 
