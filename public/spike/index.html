@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>open transmission · codec spike</title>
+    <style>
+      html, body { background: #000; color: #fff; font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; margin: 0; }
+      main { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+      h1 { color: #b9ff00; font-size: 1.2rem; font-weight: normal; }
+      button { font: inherit; background: #000; color: #b9ff00; border: 1px solid #b9ff00; padding: 0.4rem 0.8rem; margin: 0 0.5rem 0.5rem 0; }
+      button:hover { color: #0494aa; border-color: #0494aa; }
+      pre { white-space: pre-wrap; color: rgba(255, 255, 255, 0.8); }
+      .bad { color: #ff69b4; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>codec spike ✼</h1>
+      <p>
+        Two sine sweeps, cut into four 5-second segments, each encoded on its own, then decoded here and joined on one
+        clock the way open transmission will join a song's stems. The check: is every sample where it belongs,
+        and does any seam show?
+      </p>
+      <button id="run">run the check</button>
+      <button id="play-opus">play it (opus)</button>
+      <button id="play-aac">play it (aac)</button>
+      <pre id="out">not run yet</pre>
+    </main>
+    <script type="module" src="./spike.js"></script>
+  </body>
+</html>

@@ -1,0 +1,83 @@
+{
+  "sampleRate": 44100,
+  "seconds": 20,
+  "clickAt": 4800,
+  "codecs": {
+    "opus": {
+      "ext": "webm",
+      "segments": [
+        {
+          "i": 0,
+          "start": 0,
+          "end": 220500,
+          "pre": 0,
+          "post": 11025,
+          "file": "opus/seg0.webm"
+        },
+        {
+          "i": 1,
+          "start": 220500,
+          "end": 441000,
+          "pre": 11025,
+          "post": 11025,
+          "file": "opus/seg1.webm"
+        },
+        {
+          "i": 2,
+          "start": 441000,
+          "end": 661500,
+          "pre": 11025,
+          "post": 11025,
+          "file": "opus/seg2.webm"
+        },
+        {
+          "i": 3,
+          "start": 661500,
+          "end": 882000,
+          "pre": 11025,
+          "post": 0,
+          "file": "opus/seg3.webm"
+        }
+      ],
+      "cal": "opus/cal.webm"
+    },
+    "aac": {
+      "ext": "m4a",
+      "segments": [
+        {
+          "i": 0,
+          "start": 0,
+          "end": 220500,
+          "pre": 0,
+          "post": 11025,
+          "file": "aac/seg0.m4a"
+        },
+        {
+          "i": 1,
+          "start": 220500,
+          "end": 441000,
+          "pre": 11025,
+          "post": 11025,
+          "file": "aac/seg1.m4a"
+        },
+        {
+          "i": 2,
+          "start": 441000,
+          "end": 661500,
+          "pre": 11025,
+          "post": 11025,
+          "file": "aac/seg2.m4a"
+        },
+        {
+          "i": 3,
+          "start": 661500,
+          "end": 882000,
+          "pre": 11025,
+          "post": 0,
+          "file": "aac/seg3.m4a"
+        }
+      ],
+      "cal": "aac/cal.m4a"
+    }
+  }
+}
