@@ -3,9 +3,10 @@ import { createTimeline } from "@jhmcubed/timeline/store";
 import { Timeline } from "@jhmcubed/timeline/Timeline";
 import { useTimelineKeys, type KeyMap } from "@jhmcubed/timeline/keys";
 import type { Lane } from "@jhmcubed/timeline/lanes";
-import { barsBeats, clockOf, grid, notesOf, readout, rgb } from "../transmission/model";
+import { barsBeats, clockOf, grid, mixerParents, notesOf, readout, rgb } from "../transmission/model";
 import { readPeaks, type Peaks, type Transmission as Tx } from "../transmission/load";
-import { Engine, type Player } from "../audio/engine";
+import { Engine, type EngineState, type Heard, type Player } from "../audio/engine";
+import { isRelease, NO_MIX, sounding, toggle as toggleMix, withStems, type Mix } from "../audio/mix";
 import { drive, type Driver } from "../audio/drive";
 import { loadMeters, type Meters } from "../audio/meters";
 import type { Place } from "../url";
@@ -14,6 +15,7 @@ import { Mixer } from "./Mixer";
 import { Insert } from "./Insert";
 
 const VOLUME = "open-transmission.volume"; // the listener's volume, kept between visits (dB against the release)
+const STEMS_ARE = "each insert as it leaves its own fader, without the buses, the pre-master and the master chain; a limiter here keeps their sum from clipping";
 
 /** The volume kept from the last visit, in dB against the release as released (0, the top, unless one was kept). */
 function keptVolume(): number {
@@ -36,13 +38,21 @@ const KEYS: [string, string][] = [
   ["wheel", "zoom (shift: move along)"],
   ["click, drag", "move the playhead; shift-drag selects"],
   ["l", "loop the selection, in whole bars (again: stop looping)"],
-  ["Esc", "close the insert"],
+  ["s m", "solo, mute the insert opened (the stems play while anything is)"],
+  ["Esc", "back to the release; again: close the insert"],
   ["?", "these keys"],
 ];
 
-/** A transmission: the arrangement across the page, the mixer and the insert opened under it, and the release playing on
- *  one audio clock. The playhead, the pointer and the meters draw from the timeline's store; nothing here re-renders
- *  while they move. `player` is for the tests: the page makes its own engine. */
+/** What's soloed and muted, said plainly: "soloed kick, snare; muted vox". */
+function mixText(m: Mix, names: Map<number, string>): string {
+  const list = (l: number[]) => l.map((i) => names.get(i) ?? `insert ${i}`).join(", ");
+  return [m.solo.length ? `soloed ${list(m.solo)}` : "", m.mute.length ? `muted ${list(m.mute)}` : ""].filter(Boolean).join("; ");
+}
+
+/** A transmission: the arrangement across the page, the mixer and the insert opened under it, and the release (or the
+ *  stems, once anything's soloed or muted) playing on one audio clock. The playhead, the pointer, the meters and the
+ *  stems arriving draw from the stores; nothing here re-renders while they move. `player` is for the tests: the page
+ *  makes its own engine. */
 export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; initial: Place; onPlace?(p: Place): void; player?: Player }) {
   const { song, manifest } = tx;
   const clock = useMemo(() => clockOf(song), [song]);
@@ -66,10 +76,70 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     (window as unknown as { transmission?: unknown }).transmission = { engine, tl };
     return () => d.dispose();
   }, [tl, engine, tick]);
-  const state = useSyncExternalStore(
+  const snap = useSyncExternalStore(
     useCallback((fn: () => void) => engine.on(fn), [engine]),
-    () => engine.state,
+    () => `${engine.state} ${engine.heard} ${engine.switching ? "switching" : ""}`,
   );
+  const [state, heard, switching] = snap.split(" ") as [EngineState, Heard, string];
+
+  // solo and mute: what's asked for (and in the address), the stems that sound under it (null: the release), and the
+  // inserts left silent
+  const parents = useMemo(() => mixerParents(song), [song]);
+  const stems = useMemo(() => manifest.stems.map((s) => s.insert), [manifest]);
+  const mixable = useMemo(() => withStems(stems, parents), [stems, parents]);
+  const names = useMemo(() => new Map(song.inserts.map((i) => [i.index, i.name])), [song]);
+  const [mix, setMix] = useState<Mix>(() => {
+    const m = initial.mix ?? NO_MIX;
+    return { solo: m.solo.filter((i) => mixable.has(i)), mute: m.mute.filter((i) => mixable.has(i)) };
+  });
+  const soundingSet = useMemo(() => sounding(stems, mix, parents), [stems, mix, parents]);
+  const quiet = useMemo(() => {
+    if (!soundingSet) return null;
+    const heardThrough = withStems([...soundingSet], parents);
+    return new Set([...mixable].filter((i) => !heardThrough.has(i)));
+  }, [soundingSet, mixable, parents]);
+  const quietRef = useRef(quiet);
+  quietRef.current = quiet;
+  useEffect(() => engine.setMix(soundingSet), [engine, soundingSet]);
+  const onMix = useCallback((kind: "solo" | "mute", insert: number) => setMix((m) => toggleMix(m, kind, insert)), []);
+  const onTouch = useCallback(() => engine.warm(tl.get().t * tick), [engine, tl, tick]);
+
+  // a stem that sounds but hasn't arrived where the playhead is: its row says so (written into the rows, no render)
+  useEffect(() => {
+    let last = NaN;
+    const write = (force: boolean) => {
+      const sec = tl.get().t * tick;
+      const at = Math.floor(sec * 4);
+      if (!force && at === last) return;
+      last = at;
+      const busy = engine.state !== "idle";
+      document.querySelectorAll<HTMLElement>(".mixer li[data-stem]").forEach((el) => {
+        const i = Number(el.dataset.stem);
+        el.classList.toggle("arriving", busy && !!soundingSet?.has(i) && engine.stemAt(i, sec) === "arriving");
+      });
+    };
+    write(true);
+    const offEngine = engine.on(() => write(true));
+    const offTl = tl.subscribe(() => write(false));
+    return () => {
+      offEngine();
+      offTl();
+    };
+  }, [engine, tl, tick, soundingSet]);
+
+  // how hard the limiter's working on the stems, written into its place a few times a second while they play
+  const limitShown = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (heard !== "stems" || state !== "playing") return;
+    const id = window.setInterval(() => {
+      const db = engine.limiting();
+      if (limitShown.current) limitShown.current.textContent = db >= 0.1 ? ` ✼ the limiter: −${db.toFixed(1)} dB` : "";
+    }, 250);
+    return () => {
+      clearInterval(id);
+      if (limitShown.current) limitShown.current.textContent = "";
+    };
+  }, [heard, state, engine]);
   const toggle = useCallback(() => driver.current?.toggle(), []);
 
   // the loop: whole bars, kept as the selection's band, and in the address
@@ -93,7 +163,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
 
   // the meters: each stem's level at the time being heard, written straight into its bar (their file fetched once, on
   // the first play)
-  const sounding = state !== "idle";
+  const audible = state !== "idle";
   const meters = useRef<{ tx: Tx; m: Promise<Meters | null> } | null>(null);
   useEffect(() => {
     if (!sounding) return;
@@ -107,7 +177,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         const s = tl.get();
         const sec = s.t * tick;
         for (const b of bars) {
-          const v = s.playing ? Math.round((m.level(b.insert, sec) ?? 0) * 100) / 100 : 0;
+          const v = s.playing && !quietRef.current?.has(b.insert) ? Math.round((m.level(b.insert, sec) ?? 0) * 100) / 100 : 0;
           if (v !== b.v) b.el.style.transform = `scaleX(${(b.v = v)})`;
         }
       };
@@ -119,16 +189,14 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       off();
       document.querySelectorAll<HTMLElement>(".mixer [data-meter]").forEach((el) => (el.style.transform = "scaleX(0)"));
     };
-  }, [sounding, tx, tl, tick]);
+  }, [audible, tx, tl, tick, quiet]);
 
-  // the volume: the release at its own level at the top (it plays at its fair gain, so the output makes that up), read
-  // and written without a render
-  const releaseDb = 20 * Math.log10(manifest.gains.release);
+  // the volume: the release as released at the top (the stems play as loud), read and written without a render
   const volume0 = useMemo(keptVolume, []);
   const volumeShown = useRef<HTMLSpanElement>(null);
   const setVolume = useCallback(
     (db: number, keep: boolean) => {
-      engine.setVolume(10 ** ((db - releaseDb) / 20));
+      engine.setVolume(10 ** (db / 20));
       if (volumeShown.current) volumeShown.current.textContent = volumeText(db);
       if (!keep) return;
       try {
@@ -137,7 +205,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         // (storage refused: it lasts this visit)
       }
     },
-    [engine, releaseDb],
+    [engine],
   );
   useEffect(() => setVolume(volume0, false), [setVolume, volume0]);
 
@@ -203,10 +271,12 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       "[": () => {}, // one speed: a faster one would raise the pitch
       "]": () => {},
       l: toggleLoop,
-      Escape: () => (help ? setHelp(false) : setOpen(null)),
+      s: () => open != null && mixable.has(open) && onMix("solo", open),
+      m: () => open != null && mixable.has(open) && onMix("mute", open),
+      Escape: () => (help ? setHelp(false) : !isRelease(mix) ? setMix(NO_MIX) : setOpen(null)),
       "?": () => setHelp((h) => !h),
     };
-  }, [tl, clock, help, toggle, toggleLoop]);
+  }, [tl, clock, help, toggle, toggleLoop, open, mixable, onMix, mix]);
   useTimelineKeys(tl, keys);
 
   // the playhead's place, written into its box (no render), and the address kept with it
@@ -215,17 +285,19 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   openRef.current = open;
   const loopRef = useRef(loop);
   loopRef.current = loop;
+  const mixRef = useRef(mix);
+  mixRef.current = mix;
   const place = useCallback((): Place => {
     const s = tl.get();
     const whole = s.from <= 0 && s.to >= clock.length;
-    return { route: tx.route, t: Math.round(s.t), view: whole ? null : [s.from, s.to], insert: openRef.current, loop: loopRef.current };
+    return { route: tx.route, t: Math.round(s.t), view: whole ? null : [s.from, s.to], insert: openRef.current, loop: loopRef.current, mix: mixRef.current };
   }, [tl, clock, tx.route]);
   useEffect(() => {
     let last = "";
     const write = () => {
       const s = tl.get();
       if (where.current) where.current.textContent = readout(clock, s.t);
-      const key = `${Math.round(s.t)}|${s.from}|${s.to}|${openRef.current}|${loopRef.current}`;
+      const key = `${Math.round(s.t)}|${s.from}|${s.to}|${openRef.current}|${loopRef.current}|${mixRef.current.solo}/${mixRef.current.mute}`;
       if (key === last || s.playing) return;
       last = key;
       onPlace?.(place());
@@ -235,7 +307,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   }, [tl, clock, onPlace, place]);
   useEffect(() => {
     onPlace?.(place());
-  }, [open, loop, onPlace, place]);
+  }, [open, loop, mix, onPlace, place]);
 
   return (
     <main className="tx">
@@ -254,7 +326,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           </button>{" "}
           <span ref={where} />
           {loop && <span className="dim"> ✼ looping bars {barsBeats(clock, loop[0])}–{Math.round(loop[1] / clock.barTicks)}</span>}{" "}
-          <span className="dim">✼ {state === "starting" ? "receiving…" : "the release, as released (each insert's own sound comes next)"} ✼</span>
+          {state === "starting" && <span className="dim">✼ receiving…</span>}
+          <span className="dim">✼</span>
           <label className="volume dim">
             volume{" "}
             <input
@@ -271,6 +344,22 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
             <span ref={volumeShown}>{volumeText(volume0)}</span>
           </label>
           <span className="dim">✼ press ? for the keys</span>
+        </p>
+        <p className={`heard ${heard}`} aria-live="polite">
+          {switching ? (
+            soundingSet ? (
+              <span>receiving the stems… <span className="dim">(the release plays until they're here)</span></span>
+            ) : (
+              <span>back to the release…</span>
+            )
+          ) : heard === "stems" ? (
+            <>
+              <span>the stems{!isRelease(mix) && `: ${mixText(mix, names)}`}</span> <span className="dim">✼ {STEMS_ARE}</span>
+              <span className="dim" ref={limitShown} /> <span className="dim">✼ Esc: the release</span>
+            </>
+          ) : (
+            <span className="dim">the release, as released ✼ S or M in the mixer plays the stems</span>
+          )}
         </p>
       </header>
       {help && (
@@ -292,7 +381,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         </section>
       )}
       <div className="desk">
-        <Mixer song={song} open={open} onOpen={setOpen} metered={metered} />
+        <Mixer song={song} open={open} onOpen={setOpen} metered={metered} mix={mix} mixable={mixable} quiet={quiet} onMix={onMix} onTouch={onTouch} />
         {open != null ? (
           <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} />
         ) : (

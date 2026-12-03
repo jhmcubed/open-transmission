@@ -27,6 +27,8 @@ button { font: inherit; color: inherit; }
 .volume { display: inline-flex; align-items: center; gap: 0.4em; }
 .volume input { width: 7em; accent-color: var(--lime); margin: 0; cursor: pointer; }
 .volume span { min-width: 6.5em; }
+.heard { margin: 0.2rem 0 0; font-size: 13px; color: var(--pink); min-height: 1.4em; }
+.heard.stems > span:first-child { color: var(--lime); }
 .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0 1.5rem; margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--rule); font-size: 13px; }
 .keys div { display: flex; gap: 0.75rem; }
 .keys dt { color: var(--lime); min-width: 6.5rem; }
@@ -66,6 +68,17 @@ button { font: inherit; color: inherit; }
 .mixer .ins.open .n { color: rgba(0, 0, 0, 0.6); }
 .mixer .stem { color: var(--pink); margin-left: 0.4em; }
 .mixer .ins.open .stem { color: #000; }
+.mixer li { display: flex; align-items: center; }
+.mixer li .ins { flex: 1; min-width: 0; }
+.mixer .sm { flex: none; display: flex; gap: 3px; width: 3.6em; justify-content: flex-end; padding-right: 2px; }
+.mixer .sm button { font: inherit; font-size: 10px; line-height: 1; width: 1.6em; height: 1.6em; padding: 0; border: 1px solid var(--rule); border-radius: 2px; background: none; color: var(--dim); cursor: pointer; }
+.mixer .sm button:hover, .mixer .sm button:focus-visible { color: var(--teal); border-color: var(--teal); outline: none; }
+.mixer .sm .s.on { background: var(--lime); border-color: var(--lime); color: #000; }
+.mixer .sm .m.on { background: var(--pink); border-color: var(--pink); color: #000; }
+.mixer li.quiet .ins:not(.open) .name, .mixer li.quiet .ins:not(.open) .n { color: var(--faint); }
+.mixer li.arriving .stem { animation: arriving 0.6s ease-in-out infinite alternate; }
+@keyframes arriving { from { opacity: 1; } to { opacity: 0.15; } }
+@media (prefers-reduced-motion: reduce) { .mixer li.arriving .stem { animation: none; opacity: 0.4; } }
 .insert { font-size: 13px; margin: 0; }
 .insert header { display: flex; justify-content: space-between; align-items: baseline; border-left: 3px solid var(--lime); padding-left: 0.5rem; }
 .insert h2 { margin: 0; }

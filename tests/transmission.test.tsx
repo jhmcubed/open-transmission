@@ -1,5 +1,5 @@
 // The page with the made-up song: the mixer's tree, an insert opened (its panel and its piano roll), the address read
-// when it opens and kept as it moves, and no React render while the playhead and the pointer move.
+// when it opens and kept as it moves, no React render while the playhead and the pointer move, and solo and mute.
 import { Profiler } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "../src/App";
@@ -7,7 +7,7 @@ import { loadTransmission, MEDIA } from "../src/transmission/load";
 import { clockOf } from "../src/transmission/model";
 import { readPlace, type Place } from "../src/url";
 import { TransmissionView } from "../src/views/Transmission";
-import type { EngineState, Player } from "../src/audio/engine";
+import type { EngineState, Heard, Player, StemState } from "../src/audio/engine";
 import { BAR, madeUpFetch, ROUTE } from "./fixture";
 
 const at = (url: string) => history.replaceState(null, "", url);
@@ -23,7 +23,7 @@ describe("a transmission", () => {
   it("draws the mixer as a tree, Master first, each insert under the one it sends to", async () => {
     await open(`/${ROUTE}`);
     const rows = within(screen.getByRole("tree")).getAllByRole("treeitem");
-    expect(rows.map((r) => [r.textContent?.replace(/\s+/g, " ").trim(), r.getAttribute("aria-level")])).toEqual([
+    expect(rows.map((r) => [r.querySelector(".ins")!.textContent?.replace(/\s+/g, " ").trim(), r.getAttribute("aria-level")])).toEqual([
       ["0 Master", "1"], ["1 drums", "2"], ["2 kick✼ sc", "3"], ["3 snare✼", "3"], ["4 bass✼", "2"], ["5 vox✼", "2"],
     ]);
     expect(screen.getByRole("region", { name: "the arrangement" })).toBeInTheDocument();
@@ -135,6 +135,30 @@ class FakePlayer implements Player {
   setVolume(g: number) {
     this.volume = g;
   }
+  heard: Heard = "release";
+  switching = false;
+  /** every mix asked for, as sorted lists of the stems that sound (null: the release) */
+  mixes: (number[] | null)[] = [];
+  setMix(m: Set<number> | null) {
+    this.mixes.push(m && [...m].sort((a, b) => a - b));
+    this.heard = m ? "stems" : "release";
+    this.subs.forEach((f) => f());
+  }
+  warmed = 0;
+  warm() {
+    this.warmed++;
+  }
+  arriving = new Set<number>();
+  stemAt(i: number): StemState {
+    return this.arriving.has(i) ? "arriving" : "ready";
+  }
+  limit = 0;
+  limiting() {
+    return this.heard === "stems" && this.state === "playing" ? this.limit : 0;
+  }
+  emit() {
+    this.subs.forEach((f) => f());
+  }
   setLoop(l: [number, number] | null) {
     this.loop = l;
     this.calls.push(`loop ${l ? l.map((x) => x.toFixed(3)).join("-") : "off"}`);
@@ -226,7 +250,6 @@ describe("playing", () => {
 
   it("turns the volume up to the release as released, without a render, and keeps it for the next visit", async () => {
     const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
-    tx.manifest.gains.release = 0.5; // (the release played 6 dB down: the output makes it up at the top)
     const clock = clockOf(tx.song);
     const player = new FakePlayer();
     let commits = 0;
@@ -238,11 +261,11 @@ describe("playing", () => {
     try {
       const slider = screen.getByRole("slider", { name: /volume/ });
       expect(slider).toHaveValue("0");
-      expect(player.volume).toBeCloseTo(2, 6);
+      expect(player.volume).toBe(1);
       expect(document.querySelector(".volume")).toHaveTextContent("as released");
       const mounted = commits;
       fireEvent.change(slider, { target: { value: "-12" } });
-      expect(player.volume).toBeCloseTo(2 * 10 ** (-12 / 20), 6);
+      expect(player.volume).toBeCloseTo(10 ** (-12 / 20), 6);
       expect(document.querySelector(".volume")).toHaveTextContent("−12.0 dB");
       expect(commits).toBe(mounted);
       view.unmount();
@@ -250,7 +273,7 @@ describe("playing", () => {
       const again = new FakePlayer();
       render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} player={again} />);
       expect(screen.getByRole("slider", { name: /volume/ })).toHaveValue("-12");
-      expect(again.volume).toBeCloseTo(2 * 10 ** (-12 / 20), 6);
+      expect(again.volume).toBeCloseTo(10 ** (-12 / 20), 6);
     } finally {
       localStorage.clear();
     }
@@ -274,5 +297,82 @@ describe("playing", () => {
     expect(player.calls.at(-1)).toBe("loop off");
     expect(places.at(-1)!.loop).toBeNull();
     expect(tl.get().sel).toBeNull(); // (and its band goes)
+  });
+
+  it("plays the stems once anything's soloed or muted: a bus with all it feeds, a mute inside it, the keys, Esc", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    globalThis.fetch = madeUpFetch(MEDIA);
+    const clock = clockOf(tx.song);
+    const player = new FakePlayer();
+    const places: Place[] = [];
+    render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} onPlace={(p) => places.push(p)} player={player} />);
+    const row = (i: number) => document.querySelector(`.mixer li:nth-child(${i + 1})`)!;
+    const line = () => document.querySelector(".heard")!.textContent;
+    expect(player.mixes).toEqual([null]);
+    expect(line()).toMatch(/^the release, as released/);
+
+    // the pointer at the mixer: the stems may be next
+    fireEvent.pointerEnter(screen.getByRole("navigation", { name: "the mixer" }));
+    expect(player.warmed).toBe(1);
+
+    // the drums bus soloed: the kick and the snare; the bass and the vox go quiet
+    fireEvent.click(screen.getByRole("button", { name: "solo drums" }));
+    expect(player.mixes.at(-1)).toEqual([2, 3]);
+    expect(screen.getByRole("button", { name: "solo drums" })).toHaveAttribute("aria-pressed", "true");
+    expect(line()).toMatch(/^the stems: soloed drums ✼ each insert as it leaves its own fader.* ✼ Esc: the release$/);
+    expect([0, 1, 2, 3, 4, 5].map((i) => row(i).classList.contains("quiet"))).toEqual([false, false, false, false, true, true]);
+    await waitFor(() => expect(places.at(-1)!.mix).toEqual({ solo: [1], mute: [] }));
+
+    // the snare muted inside it
+    fireEvent.click(screen.getByRole("button", { name: "mute snare" }));
+    expect(player.mixes.at(-1)).toEqual([2]);
+    expect(line()).toMatch(/^the stems: soloed drums; muted snare/);
+
+    // the keys: s on the insert opened
+    fireEvent.click(screen.getByRole("button", { name: /^4 bass/ }));
+    fireEvent.keyDown(window, { key: "s" });
+    expect(player.mixes.at(-1)).toEqual([2, 4]);
+    fireEvent.keyDown(window, { key: "m" });
+    expect(player.mixes.at(-1)).toEqual([2, 4]); // (its own solo beats its own mute)
+    await waitFor(() => expect(places.at(-1)!.mix).toEqual({ solo: [1, 4], mute: [3, 4] }));
+
+    // playing: a stem still arriving says so, the meters of what's quiet stay down, the limiter's work is shown
+    player.arriving.add(2);
+    player.limit = 3.2;
+    fireEvent.keyDown(window, { key: " " });
+    await wait(400);
+    expect(row(2).classList.contains("arriving")).toBe(true);
+    expect(row(4).classList.contains("arriving")).toBe(false);
+    act(() => {
+      player.arriving.clear();
+      player.emit();
+    });
+    expect(row(2).classList.contains("arriving")).toBe(false);
+    const meter = (i: number) => document.querySelector<HTMLElement>(`[data-meter="${i}"]`)!.style.transform;
+    expect(meter(5)).toBe("scaleX(0)");
+    expect(meter(3)).toBe("scaleX(0)");
+    expect(meter(2)).toMatch(/scaleX\(0\.\d+\)/);
+    expect(line()).toContain("the limiter: −3.2 dB");
+    fireEvent.keyDown(window, { key: " " });
+
+    // Esc: the release (the insert stays open); again: the insert closes
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(player.mixes.at(-1)).toBeNull();
+    expect(line()).toMatch(/^the release, as released/);
+    expect(screen.getByRole("region", { name: "insert 4: bass" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: /^insert/ })).toBeNull();
+    await waitFor(() => expect(places.at(-1)!.mix).toEqual({ solo: [], mute: [] }));
+  });
+
+  it("opens with the solo and the mute in its address (an insert that isn't there dropped)", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    const clock = clockOf(tx.song);
+    const player = new FakePlayer();
+    render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "?solo=4,9&mute=5")} player={player} />);
+    expect(player.mixes).toEqual([[4]]);
+    expect(screen.getByRole("button", { name: "solo bass" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "mute vox" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelector(".heard")).toHaveTextContent(/^the stems: soloed bass; muted vox/);
   });
 });

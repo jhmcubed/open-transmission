@@ -14,7 +14,7 @@ export const ms = (x: number) => `${x < 10 ? x.toFixed(1) : Math.round(x)} ms`;
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-  ".bin": "application/octet-stream", ".svg": "image/svg+xml", ".webm": "audio/webm", ".m4a": "audio/mp4",
+  ".bin": "application/octet-stream", ".svg": "image/svg+xml", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav",
 };
 
 /** Serves what `files(path)` gives (null: a 404) at http://127.0.0.1:<a free port>. `asked` lists the paths asked for. */

@@ -5,6 +5,7 @@ import type { LaneView } from "@jhmcubed/timeline/lanes";
 import { barsBeats, clockOf, faderPct, grid, keyName, mixerTree, notesOf, panText, parseBarsBeats, readout, treeRows } from "../src/transmission/model.ts";
 import { loadTransmission, MEDIA, mediaBase, NotFound, peakRange, readPeaks } from "../src/transmission/load.ts";
 import { readPlace, routeOf, writePlace } from "../src/url.ts";
+import { NO_MIX } from "../src/audio/mix.ts";
 import { pianoRollLane, trackLanes } from "../src/views/lanes.ts";
 import { BAR, madeUpFetch, madeUpManifest, madeUpPeaks, madeUpSong, ROUTE } from "./fixture.ts";
 import { peaksPyramid } from "../tools/transmit/dsp.ts";
@@ -85,23 +86,24 @@ describe("the address", () => {
   });
 
   it("writes only what differs from opening the song fresh", () => {
-    const at = (t: number, view: [number, number] | null = null, insert: number | null = null, loop: [number, number] | null = null) =>
-      writePlace(c, { route: ROUTE, t, view, insert, loop });
+    const at = (t: number, view: [number, number] | null = null, insert: number | null = null, loop: [number, number] | null = null, mix = NO_MIX) =>
+      writePlace(c, { route: ROUTE, t, view, insert, loop, mix });
     expect(at(0)).toBe("/made-up");
     expect(at(2 * BAR)).toBe("/made-up?t=3.1");
     expect(at(2 * BAR + 96 + 40, [BAR, 5 * BAR], 4)).toBe("/made-up?t=3.2.40&z=2-5&i=4");
     expect(at(0, [0, c.length])).toBe("/made-up");
     expect(at(0, null, null, [2 * BAR, 4 * BAR])).toBe("/made-up?loop=3-4");
+    expect(at(0, null, 4, null, { solo: [2, 5], mute: [3] })).toBe("/made-up?i=4&solo=2,5&mute=3");
     // what else is in the address stays (the smoke test's ?media=), what was there before is replaced
-    expect(writePlace(c, { route: ROUTE, t: 96, view: null, insert: null, loop: null }, "?media=http://localhost:5174&t=9&i=2&loop=1-2")).toBe("/made-up?media=http%3A%2F%2Flocalhost%3A5174&t=1.2");
+    expect(writePlace(c, { route: ROUTE, t: 96, view: null, insert: null, loop: null, mix: NO_MIX }, "?media=http://localhost:5174&t=9&i=2&loop=1-2&solo=4")).toBe("/made-up?media=http%3A%2F%2Flocalhost%3A5174&t=1.2");
   });
 
   it("reads it back to the same place", () => {
-    expect(readPlace(c, "/made-up", "?t=3.2&z=2-5&i=4&loop=3-4")).toEqual({ route: ROUTE, t: 2 * BAR + 96, view: [BAR, 5 * BAR], insert: 4, loop: [2 * BAR, 4 * BAR] });
+    expect(readPlace(c, "/made-up", "?t=3.2&z=2-5&i=4&loop=3-4&solo=5,2&mute=3")).toEqual({ route: ROUTE, t: 2 * BAR + 96, view: [BAR, 5 * BAR], insert: 4, loop: [2 * BAR, 4 * BAR], mix: { solo: [2, 5], mute: [3] } });
     for (const p of [
-      { route: ROUTE, t: 2 * BAR + 96 + 40, view: [BAR, 5 * BAR] as [number, number], insert: 4, loop: null },
-      { route: ROUTE, t: 0, view: null, insert: null, loop: [0, BAR] as [number, number] },
-      { route: ROUTE, t: 7 * BAR, view: [6 * BAR, 8 * BAR] as [number, number], insert: 0, loop: [5 * BAR, 8 * BAR] as [number, number] },
+      { route: ROUTE, t: 2 * BAR + 96 + 40, view: [BAR, 5 * BAR] as [number, number], insert: 4, loop: null, mix: NO_MIX },
+      { route: ROUTE, t: 0, view: null, insert: null, loop: [0, BAR] as [number, number], mix: { solo: [1], mute: [] } },
+      { route: ROUTE, t: 7 * BAR, view: [6 * BAR, 8 * BAR] as [number, number], insert: 0, loop: [5 * BAR, 8 * BAR] as [number, number], mix: { solo: [2, 3], mute: [4, 5] } },
     ]) {
       const url = new URL(writePlace(c, p), "https://transmission.ghillie.wiki");
       expect(readPlace(c, url.pathname, url.search)).toEqual(p);
@@ -109,7 +111,7 @@ describe("the address", () => {
   });
 
   it("ignores what isn't a place, and keeps a time inside the song", () => {
-    expect(readPlace(c, "/made-up", "?t=nonsense&z=5-2&i=x&loop=4-2")).toEqual({ route: ROUTE, t: 0, view: null, insert: null, loop: null });
+    expect(readPlace(c, "/made-up", "?t=nonsense&z=5-2&i=x&loop=4-2&solo=a,1&mute=2,,3")).toEqual({ route: ROUTE, t: 0, view: null, insert: null, loop: null, mix: NO_MIX });
     expect(readPlace(c, "/made-up", "?loop=7-99").loop).toEqual([6 * BAR, 8 * BAR]);
     expect(readPlace(c, "/made-up", "?t=99&z=0-3").t).toBe(c.length);
     expect(readPlace(c, "/made-up", "?z=0-3").view).toBeNull();

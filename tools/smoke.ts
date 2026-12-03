@@ -53,8 +53,19 @@ try {
     "the volume: the release as released at the top, turned down, kept",
   );
   check(await b.js(`[...document.querySelectorAll('.mixer [data-meter]')].some((m) => /scaleX\\(0\\.[1-9]/.test(m.style.transform))`), "the meters move");
+  // solo the drums bus: the stems play (through the limiter's worklet), and a line says so
+  await b.js(`document.querySelector('[aria-label="solo drums"]').click()`);
+  await b.until(`window.transmission.engine.heard === "stems"`, 5000).catch(() => {});
+  check(await b.js(`window.transmission.engine.heard === "stems" && document.querySelector('.heard').textContent.startsWith("the stems: soloed drums")`), "S on a bus: the stems, and a line saying what's heard");
+  check(await b.js(`window.transmission.engine.worklet && window.transmission.engine.pathDelay > 0.004 && window.transmission.engine.pathDelay < 0.006`), "the stems' limiter running in its worklet");
+  check(await b.js(`[...document.querySelectorAll('.mixer li')].map((l) => l.classList.contains("quiet")).join() === "false,false,false,false,true,true"`), "what isn't soloed goes quiet in the mixer");
   await b.js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }))`);
   check(await b.js(`window.transmission.engine.state === "idle" && document.querySelector('button.play').getAttribute('aria-label') === "play"`), "space pauses it");
+  await b.until(`location.search.includes("solo=1")`, 3000).catch(() => {});
+  check(await b.js(`location.search.includes("solo=1")`), "the solo kept in the address");
+  await b.js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+  await b.until(`!location.search.includes("solo=")`, 3000).catch(() => {});
+  check(await b.js(`window.transmission.engine.heard === "release" && document.querySelector('.heard').textContent.startsWith("the release, as released") && !location.search.includes("solo=")`), "Esc: the release again");
   check(b.errors.length === 0, `nothing thrown or logged as an error${b.errors.length ? `: ${b.errors.join(" | ")}` : ""}`);
 
   await b.go(`${web.url}/${ROUTE}/?${m}`);

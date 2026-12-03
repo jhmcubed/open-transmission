@@ -74,18 +74,19 @@ export interface TreeNode {
   also: { to: number; level: number }[];
 }
 
-/** The mixer as a tree. An insert hangs from the first insert it sends sound to (a send above 0); one that sends
- *  nowhere audible stands at the root beside the Master. */
-export function mixerTree(song: Song): TreeNode[] {
+/** Where each insert hangs in the mixer: the first insert it sends sound to (a send above 0), or null for one that
+ *  sends nowhere audible (it stands at the root beside the Master, as the Master does). */
+export function mixerParents(song: Song): Map<number, number | null> {
   const by = new Map(song.inserts.map((i) => [i.index, i]));
-  const parent = new Map<number, number | null>();
+  const parent = new Map<number, number | null>([[0, null]]);
   for (const i of song.inserts) {
     if (i.index === 0) continue;
     const audible = i.routes.find((r) => r.level > 0 && by.has(r.to) && r.to !== i.index);
     parent.set(i.index, audible ? audible.to : null);
   }
   // (a loop, which FL won't make, would hang nothing from anything: cut it at the root)
-  for (const k of parent.keys()) {
+  for (const k of [...parent.keys()]) {
+    if (k === 0) continue;
     const seen = new Set<number>();
     for (let p = parent.get(k); p != null && p !== 0; p = parent.get(p)) {
       if (seen.has(p) || p === k) {
@@ -95,12 +96,18 @@ export function mixerTree(song: Song): TreeNode[] {
       seen.add(p);
     }
   }
+  return parent;
+}
+
+/** The mixer as a tree, each insert under the one it hangs from (mixerParents). */
+export function mixerTree(song: Song): TreeNode[] {
+  const parent = mixerParents(song);
   const node = (i: SongInsert, depth: number): TreeNode => {
     const hang = parent.get(i.index);
     const kids = song.inserts.filter((c) => c.index !== 0 && parent.get(c.index) === i.index).sort((a, b) => a.index - b.index);
     return { insert: i, depth, children: kids.map((k) => node(k, depth + 1)), also: i.routes.filter((r) => r.to !== hang || r.level === 0) };
   };
-  const roots = song.inserts.filter((i) => i.index === 0 || parent.get(i.index) === null).sort((a, b) => a.index - b.index);
+  const roots = song.inserts.filter((i) => i.index === 0 || parent.get(i.index) == null).sort((a, b) => a.index - b.index);
   return roots.map((r) => node(r, 0));
 }
 

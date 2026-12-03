@@ -146,4 +146,40 @@ describe("the scheduler", () => {
     expect(r.s.position(60)).toBe(40);
     expect(r.s.ends).toBeCloseTo(11);
   });
+
+  it("switches tracks mid-playback: the one joining starts part way in, on time, the one leaving stops there", () => {
+    // the release (0) and a stem (1), the same segments
+    const clock = { now: 0 };
+    const starts: { p: Piece; when: number; at: number; id: number }[] = [];
+    const stops: { id: number; at: number }[] = [];
+    const s = new Scheduler([track, { ...track, id: "stem" }], 40, {
+      now: () => clock.now,
+      ready: () => true,
+      want: () => {},
+      start: (p, when) => (starts.push({ p, when, at: clock.now, id: starts.length }), starts.length - 1),
+      stop: (id, at) => void stops.push({ id, at }),
+    });
+    const run = (to: number) => {
+      for (; clock.now < to - 1e-9; clock.now = Math.round((clock.now + 0.05) * 1000) / 1000) s.tick();
+    };
+    s.setActive([0], 0);
+    s.play(0, 0.1);
+    run(3);
+    expect(starts.map((x) => x.p.track)).toEqual([0]);
+    // the stems from 3.01, the release out 0.04 later
+    s.setActive([0, 1], 3.01);
+    s.setActive([1], 3.01, 3.05);
+    s.tick();
+    expect(stops).toEqual([{ id: 0, at: 3.05 }]);
+    expect(starts[1]).toMatchObject({ when: 3.01, p: { track: 1, seg: 0, fadeIn: FADE } });
+    expect(starts[1].p.a).toBeCloseTo(2.91, 9); // song time at 3.01
+    run(20);
+    expect(starts.slice(2).map((x) => x.p.track)).toEqual([1, 1]); // segments 1 and 2, the stem's only
+    // and back: the release rejoins part way into its segment 2
+    s.setActive([0], 20.01, 20.05);
+    s.tick();
+    expect(starts.at(-1)).toMatchObject({ when: 20.01, p: { track: 0, seg: 2 } });
+    expect(starts.at(-1)!.p.a).toBeCloseTo(19.91, 9);
+    expect(s.late).toBe(0);
+  });
 });

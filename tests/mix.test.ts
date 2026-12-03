@@ -1,0 +1,72 @@
+// @vitest-environment node
+// Solo and mute as the mixer tree runs, and what the decode budget lets go first.
+import { describe, expect, it } from "vitest";
+import { isRelease, NO_MIX, sounding, toggle, withStems } from "../src/audio/mix.ts";
+import { due, letGo, type Held, type Where } from "../src/audio/cache.ts";
+import { mixerParents } from "../src/transmission/model.ts";
+import { madeUpSong } from "./fixture.ts";
+
+// the made-up song's mixer: the Master (0) ← drums (1) ← kick (2), snare (3); bass (4) and vox (5) into the Master
+const song = madeUpSong();
+const parents = mixerParents(song);
+const stems = song.inserts.filter((i) => i.stem).map((i) => i.index);
+
+describe("solo and mute", () => {
+  it("reads the tree the page draws", () => {
+    expect(Object.fromEntries(parents)).toEqual({ 0: null, 1: 0, 2: 1, 3: 1, 4: 0, 5: 0 });
+    expect(stems).toEqual([2, 3, 4, 5]);
+    expect([...withStems(stems, parents)].sort()).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it("is the release with nothing soloed or muted", () => {
+    expect(isRelease(NO_MIX)).toBe(true);
+    expect(sounding(stems, NO_MIX, parents)).toBeNull();
+  });
+
+  it("solos a bus with everything that feeds it, and a mute inside it still mutes", () => {
+    const set = (m: { solo: number[]; mute: number[] }) => [...sounding(stems, m, parents)!].sort();
+    expect(set({ solo: [4], mute: [] })).toEqual([4]);
+    expect(set({ solo: [1], mute: [] })).toEqual([2, 3]);
+    expect(set({ solo: [1], mute: [3] })).toEqual([2]);
+    expect(set({ solo: [1, 5], mute: [] })).toEqual([2, 3, 5]);
+    expect(set({ solo: [0], mute: [] })).toEqual([2, 3, 4, 5]);
+  });
+
+  it("mutes a bus with everything under it, and a solo inside it still plays (solo beats mute)", () => {
+    const set = (m: { solo: number[]; mute: number[] }) => [...sounding(stems, m, parents)!].sort();
+    expect(set({ solo: [], mute: [1] })).toEqual([4, 5]);
+    expect(set({ solo: [2], mute: [1] })).toEqual([2]);
+    expect(set({ solo: [3], mute: [3] })).toEqual([3]);
+    expect(set({ solo: [], mute: [0] })).toEqual([]);
+  });
+
+  it("switches S and M on and off, kept in order", () => {
+    let m = toggle(NO_MIX, "solo", 5);
+    m = toggle(m, "solo", 2);
+    expect(m).toEqual({ solo: [2, 5], mute: [] });
+    m = toggle(toggle(m, "mute", 4), "solo", 5);
+    expect(m).toEqual({ solo: [2], mute: [4] });
+  });
+});
+
+describe("the decode budget", () => {
+  const seg = (track: number, start: number, end: number): Held => ({ key: `${track}:${start}`, track, start, end, bytes: 1 });
+  const where = (o: Partial<Where> = {}): Where => ({ pos: 20, loop: null, standby: (t) => (t === 0 ? "warm" : "on"), pinned: () => false, near: 2, ...o });
+
+  it("counts how far off a segment is heard, round a loop too", () => {
+    expect(due(30, 40, 20, null)).toBe(10);
+    expect(due(15, 25, 20, null)).toBe(0); // playing
+    expect(due(0, 10, 20, null)).toBe(Infinity); // behind
+    expect(due(10, 18, 20, [10, 30])).toBe(10); // behind in the loop: after its end comes round
+    expect(due(40, 50, 20, [10, 30])).toBe(Infinity); // outside the loop
+  });
+
+  it("lets go of tracks not playing first, then what's behind, then what's farthest ahead; never what's due", () => {
+    const held = [seg(1, 15, 25), seg(1, 25, 35), seg(1, 35, 45), seg(1, 0, 10), seg(1, 5, 15), seg(0, 25, 35), seg(2, 21, 23)];
+    const order = letGo(held, where({ standby: (t) => (t === 0 ? "warm" : t === 2 ? "off" : "on") }));
+    expect(order.map((h) => h.key)).toEqual(["2:21", "0:25", "1:0", "1:5", "1:35", "1:25"]);
+    // pinned or due within `near`: never
+    expect(letGo(held, where({ pinned: (k) => k === "1:35" })).map((h) => h.key)).not.toContain("1:35");
+    expect(letGo([seg(1, 21, 30)], where())).toEqual([]);
+  });
+});

@@ -2,13 +2,12 @@
 
 **A ghillie song's FL Studio project, played in the browser.** The song's arrangement is drawn from its own `.flp`
 in time with the music. Every mixer insert can be soloed or muted from the stem FL rendered for it, and opening one
-shows its plugin chain, its notes in a piano roll and its drum hit. In ghillie's lore it's a transmission,
-declassified.
+shows its plugin chain and its notes in a piano roll. In ghillie's lore it's a transmission, declassified.
 
 **Being built.** The first transmission is déjà vu, and mud follows. déjà vu plays now at
-[open-transmission.pages.dev/deja-vu](https://open-transmission.pages.dev/deja-vu): the release, in time with its
-arrangement and its mixer's meters, with any insert opened. Each insert's own sound, to solo and mute, comes next. It
-will live at `transmission.ghillie.wiki`, linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
+[open-transmission.pages.dev/deja-vu](https://open-transmission.pages.dev/deja-vu): the release, and every insert's
+own stem to solo and mute, in time with its arrangement and its mixer's meters, with any insert opened. It will live
+at `transmission.ghillie.wiki`, linked from each song's page on [ghillie.wiki](https://ghillie.wiki).
 
 ## How it's built
 
@@ -42,7 +41,7 @@ will live at `transmission.ghillie.wiki`, linked from each song's page on [ghill
   store, so nothing re-renders while it plays. A seek, a pause or a loop's end fades over 10 ms. A press on the
   playlist holds the playhead silent and plays on from where it's let go. The mixer's meters read each stem's level,
   measured 30 times a second by transmit, at the time being heard. The volume slider's top plays the release exactly
-  as released, and the page keeps where you leave it. The stems join the same scheduler next.
+  as released, and the page keeps where you leave it.
   Measured on déjà vu (headless Edge, the built site, the media site): its 13 seams each line up at lag 0, and none
   has a step bigger than the music's own around it. First sound comes 169–475 ms after a cold press (the cache
   cleared), and 70 ms after a warm one or a seek to a decoded place (30 ms of scheduling lead plus the 40 ms of
@@ -50,6 +49,33 @@ will live at `transmission.ghillie.wiki`, linked from each song's page on [ghill
   panning, zooming, seeking, clicking, dragging, pausing and looping: 87 pieces started, 0 late, at most 13 MB of
   decoded audio held, no frame slower than 60 fps, and the playhead within 0.6 ms of the audio clock frame to frame
   (p95).
+- **Solo, mute and the stems** ([`src/audio`](src/audio)). The release plays until anything is soloed or muted (S and
+  M on an insert's row, or `s` and `m` for the insert opened). Then the sound crossfades over 40 ms, on the audio
+  clock, to the stems: every insert's own, cut and scheduled like the release, with a line saying what's heard.
+  Soloing a bus solos everything that feeds it, a mute inside it still mutes, and the address keeps them
+  (`&solo=12,34&mute=5`). Esc, or clearing every S and M, goes back to the release. The stems are each insert as it
+  leaves its own fader, without the buses, the pre-master and the master chain, so at the release's loudness their
+  sum peaks far over full scale (déjà vu's at +9.4 dBTP). A lookahead limiter in the page (an AudioWorklet, 5 ms
+  ahead, reading peaks between samples 8x) holds it at −1 dBTP, before the volume. The release passes untouched, held
+  back the same 5 ms so the two stay lined up. What the limiter takes costs loudness: all of déjà vu's stems together
+  play 3.5 LU under the release (−14.1 LUFS to its −10.5). The stems load only once the mixer's been touched. Decoded
+  audio is kept to a budget: 256 MB, 128 MB on a phone, or what playing every stem at once needs if that's more (déjà
+  vu's busiest moment needs 189 MB). The least needed is let go first. A stem that's soloed but still arriving blinks
+  its ✼.
+  Measured on déjà vu (headless Edge, the built site, the media site):
+  - every stem, decoded and summed as the page plays them, correlates 0.994 with FL's own flat render, peaking at
+    lag 0;
+  - all 201 of the stems' seams play as one sound: the 117 that aren't silent line up at lag 0 (the hats' Opus
+    noise least alike, at 0.71), and no seam steps more than one segment's own sound there;
+  - the switch and the solos, rendered offline, click nowhere; the release comes out sample for sample, 5 ms later,
+    and the stems peak at −1.0 dB, between samples too (+8.3 dB without the limiter);
+  - a solo is heard 45 ms after it's pressed when its stem is decoded, and 155–206 ms when it's fetched first; the
+    switch back to the release takes 55 ms;
+  - 50 seeks in 10 s with every stem playing stay inside the budget (at most 255 of 256 MB), and leave no source
+    playing once paused;
+  - the whole song, start to end, fetches 1.6 MB of audio as the release (its 14 segments). As every stem it's
+    22.0 MB in 289 fetches: the song has 281 segment files (21.6 MB), and the budget let a few go that came back.
+    Decoded audio peaked at 254 MB. Both listens: 0 late, 0 failed.
 - **The timeline** is already its own package: [`jhmcubed/timeline`](https://github.com/jhmcubed/timeline), the
   engine that came out of [Debrief](https://github.com/jhmcubed/debrief), so both use one. It's one store for the
   playhead and the view, canvas lanes, zoom, pan and keys. Moving the playhead redraws one overlay canvas, with no React render.
@@ -64,6 +90,9 @@ will live at `transmission.ghillie.wiki`, linked from each song's page on [ghill
     npm run build && npm run smoke     the built site against a made-up transmission, in headless Chrome or Edge
     npm run perf -- open|pan           opening déjà vu, and zooming and panning it
     npm run perf -- seams|play         its seams, as decoded and played; 3 minutes of listening while moving about
+    npm run perf -- solo|storm|ramps   solos timed; a seek storm inside the budget; the switch and the limiter offline
+    npm run perf -- sum|listen         every stem summed against FL's flat copy (on the computer that made it); what
+                                       a whole listen downloads, as the release and as every stem
 
 ## Licence
 

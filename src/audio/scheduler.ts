@@ -3,7 +3,9 @@
 //
 // Song time is in seconds from the stretch's start, on the stems' clock. A playback is a list of spans, each a stretch
 // of song time from a context time; a loop adds its stretch again before it ends. Every track's segments overlap their
-// neighbours (transmit's `pre` and `post`), and joined ones crossfade over XF at the seam, centred on it.
+// neighbours (transmit's `pre` and `post`), and joined ones crossfade over XF at the seam, centred on it. Only the
+// active tracks play (the release, or the stems): one that joins mid-playback starts at the moment it joins, part way
+// into its piece, and one that leaves stops there.
 
 export const XF = 0.005; // the crossfade where two segments join (both carry the same audio there)
 export const FADE = 0.01; // a start or a stop in the middle of the sound: a seek, a pause, a loop's ends
@@ -49,6 +51,8 @@ export interface Hooks<H> {
   /** start a piece at context time `when`, `skip` seconds into it (a late start) */
   start(p: Piece, when: number, skip: number): H;
   stop(h: H, at: number): void;
+  /** whether a track is heard now (a late piece of one that's silent isn't counted late); every track, without it */
+  heard?(track: number): boolean;
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
@@ -78,7 +82,9 @@ export class Scheduler<H> {
   /** every piece started, in order (the engine's own record; tests read it) */
   started = 0;
   private uid = 0;
-  private live = new Map<string, { h: H; end: number }>();
+  private live = new Map<string, { h: H; end: number; track: number }>();
+  private active: Set<number> | null = null; // null: every track
+  private joined = new Map<number, number>(); // a track that joined mid-playback: the context time it did
   private done = new Set<string>();
   private behind = new Set<string>();
 
@@ -96,6 +102,31 @@ export class Scheduler<H> {
     return this.spans.length > 0;
   }
 
+  /** Which tracks play: those joining start at context time `join` (part way into their pieces, faded in), those
+   *  leaving stop at `leave`. */
+  setActive(tracks: Iterable<number>, join: number, leave = join) {
+    const next = new Set(tracks);
+    for (const t of next) if (this.active && !this.active.has(t)) this.joined.set(t, join);
+    for (const [key, v] of this.live)
+      if (!next.has(v.track)) {
+        this.hooks.stop(v.h, leave);
+        this.live.delete(key);
+      }
+    // (a track that comes back plays its pieces again, from where it rejoins)
+    const own = (key: string) => !next.has(Number(key.split(":")[1]));
+    for (const key of [...this.done]) if (own(key)) this.done.delete(key);
+    for (const key of [...this.behind]) if (own(key)) this.behind.delete(key);
+    this.active = next;
+  }
+
+  private heard(track: number) {
+    return this.hooks.heard?.(track) ?? true;
+  }
+
+  isActive(track: number) {
+    return !this.active || this.active.has(track);
+  }
+
   /** Plays from song time `song`, heard from context time `at`. Whatever was playing stops there. */
   play(song: number, at: number) {
     this.stop(at);
@@ -111,6 +142,7 @@ export class Scheduler<H> {
     this.live.clear();
     this.done.clear();
     this.behind.clear();
+    this.joined.clear();
     this.spans = [];
   }
 
@@ -144,40 +176,58 @@ export class Scheduler<H> {
     while (this.spans.length > 1 && this.spans[1].ctx0 + 1 < now) this.spans.shift();
     for (const span of this.spans) {
       this.tracks.forEach((t, ti) => {
+        if (!this.isActive(ti)) return;
+        const joined = this.joined.get(ti) ?? -Infinity;
         for (const p of pieces(t, ti, span.song0, span.song1)) {
           const key = `${span.uid}:${ti}:${p.seg}`;
           if (this.done.has(key)) continue;
           const when = span.ctx0 + (p.a - span.song0), end = span.ctx0 + (p.b - span.song0);
+          const from = Math.max(when, joined); // (a track that joined mid-piece starts where it joined)
+          if (end <= from + 1e-9) {
+            // all of it before the track joined: nothing to play
+            this.done.add(key);
+            continue;
+          }
           if (end <= now + MARGIN) {
             // its whole stretch went by unplayed
             this.done.add(key);
-            if (!this.behind.has(key)) this.late++;
+            if (!this.behind.has(key) && this.heard(ti)) this.late++;
             continue;
           }
-          if (when > now + LOOKAHEAD) {
-            if (when < now + FETCH_AHEAD && !this.hooks.ready(ti, p.seg)) this.hooks.want(ti, p.seg, when);
+          if (from > now + LOOKAHEAD) {
+            if (from < now + FETCH_AHEAD && !this.hooks.ready(ti, p.seg)) this.hooks.want(ti, p.seg, from);
             continue;
           }
           if (!this.hooks.ready(ti, p.seg)) {
-            this.hooks.want(ti, p.seg, when);
-            if (when < now + MARGIN && !this.behind.has(key)) {
+            this.hooks.want(ti, p.seg, from);
+            if (from < now + MARGIN && !this.behind.has(key)) {
               this.behind.add(key);
-              this.late++;
+              if (this.heard(ti)) this.late++;
             }
             continue;
           }
-          const skip = Math.max(0, now + MARGIN - when);
-          if (skip > 0 && !this.behind.has(key)) {
+          const at = Math.max(from, now + MARGIN);
+          if (at > from + 1e-9 && !this.behind.has(key)) {
             this.behind.add(key);
-            this.late++;
+            if (this.heard(ti)) this.late++;
           }
-          const piece = skip > 0 ? { ...p, a: p.a + skip, fadeIn: FADE } : p;
-          this.live.set(key, { h: this.hooks.start(piece, when + skip, skip), end });
+          const skip = at - when;
+          const piece = skip > 1e-9 ? { ...p, a: p.a + skip, fadeIn: FADE } : p;
+          this.live.set(key, { h: this.hooks.start(piece, at, skip), end, track: ti });
           this.done.add(key);
           this.started++;
         }
       });
     }
     for (const [k, v] of this.live) if (v.end < now - 0.5) this.live.delete(k);
+  }
+
+  /** Whether a track's segment is playing or started to (the decode budget never lets those go). */
+  holds(track: number, seg: number): boolean {
+    for (const k of this.live.keys()) {
+      const [, t, g] = k.split(":");
+      if (Number(t) === track && Number(g) === seg) return true;
+    }
+    return false;
   }
 }
