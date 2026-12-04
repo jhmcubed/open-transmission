@@ -2,6 +2,7 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_dispatch: # (Actions → ci → Run workflow: main again, when a push didn't start one)
 permissions:
   contents: read
 jobs:
@@ -23,7 +24,7 @@ jobs:
       - name: smoke (the built site against a made-up transmission, in headless Chrome)
         run: npm run smoke
       - name: keep the build for the deploy
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: site
@@ -34,7 +35,7 @@ jobs:
   # repository secrets CLOUDFLARE_API_TOKEN (Account · Cloudflare Pages · Edit) and CLOUDFLARE_ACCOUNT_ID.
   deploy:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     concurrency:
       group: deploy
