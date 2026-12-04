@@ -57,7 +57,9 @@ Firefox too); Safari and iOS haven't been tried yet.
   every insert's own, with a line saying so. Esc goes back to the release, the faders and knobs too.
 - **The address keeps the place:** `/deja-vu?t=33.1&z=17-49&i=106&loop=33-40&solo=12,34&mute=5&fader=80:60&pan=80:-30`
   is the playhead, the bars in view, the insert opened, a loop, what's soloed and muted, and the faders (FL's
-  percent) and knobs (percent left or right) moved. Any moment, and any mix, can be shared as a link.
+  percent) and knobs (percent left or right) moved. Any moment, and any mix, can be shared as a link. A refresh
+  starts the listening over: the release as released, nothing soloed, muted, moved or looped, the playhead and the
+  insert opened where they were. (The volume and which windows are shown are the listener's own, and stay.)
 - **The keys:** space plays and pauses, the arrows seek, Page Up and Page Down zoom (as in FL), F5, F7 and F9 show
   and hide FL's windows, `l` loops the selection in whole bars, `s` and `m` solo and mute the insert opened, and `?`
   lists the rest.

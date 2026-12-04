@@ -60,6 +60,24 @@ function bars(c: Clock, s: string | null): [number, number] | null {
   return Number(m[1]) >= 1 && b > a ? [a, b] : null;
 }
 
+/** Whether this page was opened by reloading it (the browser's refresh), not by following a link or typing it. */
+export function reloaded(): boolean {
+  try {
+    const nav = performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+    if (nav) return nav.type === "reload";
+    return (performance as unknown as { navigation?: { type: number } }).navigation?.type === 1; // (older Safari)
+  } catch {
+    return false;
+  }
+}
+
+/** A place with everything that changes what's heard taken out: no solo, mute, fader, knob or loop, so the release
+ *  plays as released. Where it is stays (the playhead, the bars in view, the insert opened). A refresh opens this: a
+ *  link opens the mix in it as shared. */
+export function asReleased(p: Place): Place {
+  return { ...p, loop: null, mix: NO_MIX, desk: undefined };
+}
+
 /** The address for a place: only what differs from opening the song fresh. */
 export function writePlace(c: Clock, p: Place, keep = ""): string {
   const q = new URLSearchParams(keep);

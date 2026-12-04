@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadTransmission, mediaBase, NotFound, TRANSMISSIONS, type Transmission } from "./transmission/load";
 import { clockOf } from "./transmission/model";
-import { readPlace, routeOf, writePlace, type Place } from "./url";
+import { asReleased, readPlace, reloaded, routeOf, writePlace, type Place } from "./url";
 import { TransmissionView } from "./views/Transmission";
 
 type State =
@@ -22,7 +22,12 @@ export default function App({ get = fetch }: { get?: typeof fetch }) {
     if (state.kind !== "loading") return;
     let live = true;
     loadTransmission(state.route, mediaBase(location), get).then(
-      (tx) => live && setState({ kind: "ready", tx, initial: readPlace(clockOf(tx.song), location.pathname, location.search) }),
+      // (a refresh starts the listening over: the release as released, whatever was soloed, muted or moved)
+      (tx) => {
+        if (!live) return;
+        const place = readPlace(clockOf(tx.song), location.pathname, location.search);
+        setState({ kind: "ready", tx, initial: reloaded() ? asReleased(place) : place });
+      },
       (e) => live && setState(e instanceof NotFound ? { kind: "missing", route: state.route } : { kind: "failed", route: state.route, why: String(e.message ?? e) }),
     );
     return () => {
