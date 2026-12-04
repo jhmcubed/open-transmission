@@ -15,7 +15,7 @@ import { Mixer } from "./Mixer";
 import { Insert } from "./Insert";
 import { Overview } from "./Overview";
 import { Scopes } from "./Scopes";
-import { useFlMouse } from "./playlist";
+import { useFlMouse, useTipInside } from "./playlist";
 
 const VOLUME = "open-transmission.volume"; // the listener's volume, kept between visits (dB against the release)
 const DESK = "open-transmission.mixer"; // the mixer's height, as dragged, kept between visits (px)
@@ -480,6 +480,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   const rollBox = useRef<HTMLElement>(null);
   useFlMouse(arrangement, tl, !hidden.has("playlist"));
   useFlMouse(rollBox, tl, roll.length > 0 && !hidden.has("roll"));
+  useTipInside(arrangement, !hidden.has("playlist"));
+  useTipInside(rollBox, roll.length > 0 && !hidden.has("roll"));
 
   // the mixer's height: its title bar dragged, as an FL window's edge, written without a render and kept
   const page = useRef<HTMLElement>(null);

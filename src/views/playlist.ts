@@ -85,3 +85,34 @@ export function useFlMouse(ref: RefObject<HTMLElement | null>, tl: Timeline, sho
     };
   }, [ref, tl, shown]); // (shown: the box comes and goes, F5 and F7, an insert opened)
 }
+
+/**
+ * The timeline package's readout under the pointer, kept inside what's shown of a scrolling box. The package puts it
+ * just below and right of the pointer, inside the box's content: near the box's bottom it hung past the last track and
+ * stretched what the box scrolls, and scrolling into that space moved it again, so the scrollbar jumped. Here it goes
+ * above the pointer when there's no room below, and left when there's none to the right; never taller than what's shown. (The package's own move has
+ * written it by now: this hears the move after it, on the way up.)
+ */
+export function useTipInside(ref: RefObject<HTMLElement | null>, shown = true): void {
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const move = (e: PointerEvent) => {
+      const tip = box.querySelector<HTMLElement>(".tl-tip");
+      const tl = tip?.offsetParent;
+      if (!tip || tip.hidden || !tl) return;
+      // (what's shown of the box: inside its border and scrollbars)
+      const t = tl.getBoundingClientRect(), b = box.getBoundingClientRect();
+      const inTop = b.top + box.clientTop, inLeft = b.left + box.clientLeft;
+      const top = Math.max(inTop, t.top) - t.top, bottom = Math.min(inTop + box.clientHeight, t.bottom) - t.top;
+      const right = Math.min(inLeft + box.clientWidth, t.right) - t.left;
+      tip.style.maxHeight = `${Math.max(0, bottom - top)}px`; // (a tip taller than what's shown loses its last lines)
+      const h = tip.offsetHeight, w = tip.offsetWidth;
+      const y = e.clientY - t.top, x = parseFloat(tip.style.left) || 0;
+      if (y + 14 + h > bottom) tip.style.top = `${Math.max(top, y - 14 - h)}px`;
+      if (x + w > right) tip.style.left = `${Math.max(0, right - w)}px`;
+    };
+    box.addEventListener("pointermove", move);
+    return () => box.removeEventListener("pointermove", move);
+  }, [ref, shown]);
+}

@@ -87,7 +87,7 @@ button { font: inherit; color: inherit; }
 .tl-tracks { display: flex; flex-direction: column; }
 .tl-lane { display: block; border-top: 1px solid rgba(255, 255, 255, 0.05); box-sizing: border-box; }
 .tl-overlay { position: absolute; top: 0; cursor: crosshair; touch-action: none; }
-.tl-tip { position: absolute; z-index: 2; pointer-events: none; background: rgba(0, 0, 0, 0.92); border: 1px solid var(--rule); border-radius: 3px; padding: 5px 8px; white-space: pre; font-size: 12px; max-width: 440px; overflow: hidden; }
+.tl-tip { position: absolute; z-index: 2; box-sizing: border-box; pointer-events: none; background: rgba(0, 0, 0, 0.92); border: 1px solid var(--rule); border-radius: 3px; padding: 5px 8px; white-space: pre; font-size: 12px; max-width: 440px; overflow: hidden; }
 
 /* the scopes: Wave Candy's three, the vectorscope over the spectrogram and the oscilloscope */
 .scopes { display: flex; flex-direction: column; min-height: 0; }

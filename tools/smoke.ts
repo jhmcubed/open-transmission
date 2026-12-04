@@ -31,6 +31,17 @@ try {
   check((await b.js<string>("document.querySelector('.where span').textContent")).startsWith("bar 3.2.00 ✼"), "the playhead where the address put it");
   await b.until(`performance.getEntriesByType("resource").some((e) => e.name.endsWith("/peaks/5.bin"))`).catch(() => {});
   check(media.asked.includes(`${prefix}peaks/5.bin`), "an audio clip's waveform fetched when it's drawn");
+  check(
+    await b.js(`(() => {
+      const a = document.querySelector('.arrangement'), r = a.getBoundingClientRect();
+      a.scrollTop = 1e6;
+      const most = Math.max(a.scrollHeight, a.clientHeight), wide = a.scrollWidth;
+      a.querySelector('.tl-overlay').dispatchEvent(new PointerEvent("pointermove", { clientX: r.left + r.width / 2, clientY: r.bottom - 12, bubbles: true }));
+      const tip = a.querySelector('.tl-tip'), t = tip.getBoundingClientRect();
+      return !tip.hidden && a.scrollHeight <= most && a.scrollWidth === wide && t.bottom <= r.bottom;
+    })()`),
+    "the readout under the pointer stays inside the playlist: it never stretches the scroll",
+  );
   await b.js(`[...document.querySelectorAll('.mixer .ins')].find((e) => e.textContent.startsWith('2 kick')).click()`);
   await b.until(`location.search.includes("i=2")`, 3000).catch(() => {});
   check(await b.js(`location.search.includes("i=2") && location.search.includes("t=3.2") && !!document.querySelector('[aria-label="insert 2: kick"]')`), "opening another insert, kept in the address");
