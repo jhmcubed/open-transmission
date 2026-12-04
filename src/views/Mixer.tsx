@@ -69,7 +69,7 @@ type Link = { kind: "to" | "from"; level: number } | null;
 /**
  * The mixer as FL draws it: a strip for every insert, side by side in FL's own order, the Master first. A strip shows
  * its name, its meter beside the fader where it was saved, its pan, and the switches: the round one mutes what plays
- * through it (ctrl-click or right-click: solo, as in FL), S solos it. Click a strip to open it. With one open, the
+ * through it (ctrl-click or right-click: solo, as in FL), S solos it. Click a strip to open it (again: closed). With one open, the
  * strips it sends to carry a lime arrow at the foot (its level), and those that send into it a pink one. The meters
  * (`data-meter`) and a stem still arriving (`data-stem`) are drawn by the page, not by React. The faders and the pan
  * knobs move the stems (drag up and down, as FL's; double-click: back where the project saved them): a strip's only
@@ -122,6 +122,7 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
           const turn = !!onDesk && !!mixable?.has(i.index); // (a fader with no stem at or under it moves nothing)
           const setVolume = (v: number) => onDesk?.(i.index, { volume: Math.round(v * 1000) / 1000 });
           const setPan = (p: number) => onDesk?.(i.index, { pan: Math.round(p / 64) * 64 });
+          const pick = () => onOpen(open === i.index ? null : i.index); // (the strip opened, clicked again: closed)
           const muteClick = (e: ReactMouseEvent) => {
             e.stopPropagation();
             if (e.ctrlKey || e.metaKey) onMix?.("solo", i.index);
@@ -139,7 +140,7 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
               <button
                 type="button"
                 className="ins"
-                onClick={() => onOpen(i.index)}
+                onClick={pick}
                 title={`${i.index} ${i.name}${i.on ? "" : " (off)"} ✼ fader ${faderPct(volume)} (${faderDb(volume)}) ✼ pan ${panText(pan)}${moved ? ` ✼ saved at ${faderPct(i.volume)}, ${panText(i.pan)}` : ""}${i.stem ? " ✼ a stem of its own" : ""}`}
               >
                 <span className="n">{i.index === 0 ? "M" : i.index}</span> <span className="name">{i.name}</span>
@@ -183,11 +184,11 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
                       onClick: (e: ReactMouseEvent) => e.stopPropagation(),
                       onKeyDown: (e: ReactKeyboardEvent) => keyValue(e, pan, -PAN_FULL, PAN_FULL, 64, setPan, () => onDesk?.(i.index, { pan: i.pan })),
                     }
-                  : { "aria-hidden": true, onClick: () => onOpen(i.index) })}
+                  : { "aria-hidden": true, onClick: pick })}
               >
                 <i style={{ transform: `rotate(${Math.max(-1, Math.min(1, pan / PAN_FULL)) * 135}deg)` }} />
               </span>
-              <span className="body" onClick={() => onOpen(i.index)}>
+              <span className="body" onClick={pick}>
                 <span className="meter" aria-hidden="true">{metered?.has(i.index) && <i data-meter={i.index} />}</span>
                 <span
                   className={`fader${moved && moved.volume !== i.volume ? " changed" : ""}`}

@@ -99,6 +99,9 @@ button { font: inherit; color: inherit; }
 /* FL's windows' title bars: "the playlist ✼ …", "the mixer ✼ the insert opened" (the mixer's: drag it to resize) */
 .pane-bar { display: flex; gap: 0.5em; align-items: center; height: 20px; margin-top: 0.35rem; padding: 0 0.4rem; font-size: 12px; color: var(--lime); background: rgba(255, 255, 255, 0.05); border-top: 1px solid var(--rule); user-select: none; white-space: nowrap; overflow: hidden; }
 .pane-bar .dim { overflow: hidden; text-overflow: ellipsis; }
+.pane-bar .unlit { flex: none; display: inline-flex; gap: 0.4em; max-width: 45%; white-space: nowrap; padding: 0 0.4em; font: inherit; line-height: 16px; color: #000; background: var(--lime); border: 0; border-radius: 2px; cursor: pointer; }
+.pane-bar .unlit span { overflow: hidden; text-overflow: ellipsis; }
+.pane-bar .unlit:hover, .pane-bar .unlit:focus-visible { background: var(--teal); color: #fff; outline: none; }
 .desk-bar { cursor: row-resize; touch-action: none; }
 .desk-bar:hover { background: rgba(4, 148, 170, 0.18); }
 /* the mixer, docked under the playlist as FL's: the insert opened on the left, where his FL keeps its slots, and the

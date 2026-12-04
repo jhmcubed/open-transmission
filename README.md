@@ -33,8 +33,9 @@ Firefox too); Safari and iOS haven't been tried yet.
   beats, and FL's scroll bar over it (drag it to move along, drag its ends to zoom, double-click for the whole song).
   A pattern clip shows its notes small inside it, an audio clip its insert's waveform and an automation clip its
   name. The playhead follows the sound, and its counter keeps one width as it counts. Click a clip's name to open the
-  insert its sound goes through: that insert's clips stay lit and the rest go faint. Double-click a clip to loop its
-  bars (again to stop).
+  insert its sound goes through: that insert's clips stay lit and the rest go faint, and the playlist's title bar
+  says what's lit. Its ×, the name or the strip clicked again, or Esc closes it and lights every clip again.
+  Double-click a clip to loop its bars (again to stop).
 - **The scopes,** down the right beside the playlist, as ghillie keeps three Wave Candys on his master: a
   vectorscope (the stereo picture: mono straight up, each side alone at 45°), a spectrogram (the last few seconds of
   frequencies, each C labelled as FL names them, on a log scale so the sub and the bass have room) and an

@@ -55,6 +55,16 @@ describe("a transmission", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("region", { name: /^insert/ })).toBeNull();
     expect(screen.getByText(/open an insert/)).toBeInTheDocument();
+
+    // its strip clicked again closes it, and so does the playlist's "lit" button: every clip lit again
+    fireEvent.click(screen.getByRole("button", { name: /^4 bass/ }));
+    expect(screen.getByRole("button", { name: /lit: bass/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^4 bass/ }));
+    expect(screen.queryByRole("region", { name: /^insert/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /lit:/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^2 kick/ }));
+    fireEvent.click(screen.getByRole("button", { name: /lit: kick/ }));
+    expect(screen.queryByRole("region", { name: /^insert/ })).toBeNull();
   });
 
   it("opens at the place in its address, and keeps the address with the page", async () => {

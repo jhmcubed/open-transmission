@@ -69,9 +69,9 @@ const KEYS: [string, string][] = [
   ["middle-drag", "move the playlist both ways"],
   ["the bar on top", "drag it to move along, its ends to zoom"],
   ["click, drag", "move the playhead; shift-drag selects"],
-  ["a clip's name", "click: open the insert it plays through (its clips stay lit, the rest go faint)"],
+  ["a clip's name", "click: open the insert it plays through (its clips stay lit, the rest go faint); again: close it"],
   ["double-click a clip", "loop its bars (again: stop looping)"],
-  ["the mixer", "click a strip to open it; the round switch mutes (ctrl- or right-click: solo); drag its title to resize"],
+  ["the mixer", "click a strip to open it (again, or ×: close it); the round switch mutes (ctrl- or right-click: solo); drag its title to resize"],
   ["a fader, a knob", "drag up and down (ctrl: fine); double-click: back where it was saved"],
   ["F5 F7 F9", "show or hide the playlist, the piano roll, the mixer"],
   ["l", "loop the selection, in whole bars (again: stop looping)"],
@@ -458,7 +458,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       if (!p || e.shiftKey || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) return; // (a drag, a selection)
       const hit = clipUnder(e);
       const to = hit?.head ? hit.clip.inserts.find((i) => song.inserts.some((x) => x.index === i)) : undefined;
-      if (to != null) setOpen(to);
+      if (to != null) setOpen((o) => (o === to ? null : to)); // (its name clicked again: closed)
     },
     [clipUnder, song],
   );
@@ -510,6 +510,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     bar.addEventListener("pointerup", up);
     bar.addEventListener("pointercancel", up);
   }, [desk0]);
+  const openName = song.inserts.find((i) => i.index === open)?.name ?? null;
   const stemCount = useMemo(() => song.inserts.filter((i) => i.stem).length, [song]);
 
   return (
@@ -589,6 +590,11 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         <>
           <div className="pane-bar">
             <span>the playlist</span>
+            {openName != null && (
+              <button type="button" className="unlit" onClick={() => setOpen(null)} title="close the insert: every clip lit again (Esc, or click its strip again)">
+                <span>✼ lit: {openName}</span> ×
+              </button>
+            )}
             <span className="dim">
               ✼ {song.arrangement ?? "the arrangement"} ✼ {song.tracks.length} tracks<span className="hint"> ✼ click a clip's name: its insert ✼ double-click a clip: loop it</span>
             </span>
@@ -603,7 +609,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         <>
           <div className="pane-bar">
             <span>the piano roll</span>
-            <span className="dim">✼ {song.inserts.find((i) => i.index === open)?.name}</span>
+            <span className="dim">✼ {openName}</span>
           </div>
           <section className="roll" aria-label="the piano roll" ref={rollBox}>
             <Timeline tl={tl} lanes={roll} format={format} title={title} grid={gridOf} label="the piano roll" />
@@ -626,7 +632,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           <div className="desk-bar pane-bar" role="separator" aria-orientation="horizontal" aria-label="the mixer's edge: drag to make it taller or shorter" onPointerDown={resize}>
             <span>the mixer</span>
             <span className="dim">
-              ✼ {song.inserts.find((i) => i.index === open)?.name ?? "nothing opened"} ✼ {song.inserts.length} inserts, {stemCount} with a stem
+              ✼ {openName ?? "nothing opened"} ✼ {song.inserts.length} inserts, {stemCount} with a stem
               <span className="hint"> ✼ the round switch mutes, S solos ✼ drag a fader or a knob; double-click it: as saved</span>
             </span>
           </div>
