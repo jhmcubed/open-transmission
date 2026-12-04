@@ -8,7 +8,7 @@ import { readPeaks, type Peaks, type Transmission as Tx } from "../transmission/
 import { Engine, type EngineState, type Heard, type Player } from "../audio/engine";
 import { FADER_TOP, isRelease, NO_MIX, PAN_FULL, setDesk as deskWith, sounding, toggle as toggleMix, trims, withStems, type Desk, type Mix } from "../audio/mix";
 import { drive, type Driver } from "../audio/drive";
-import { loadMeters, type Meters } from "../audio/meters";
+import { fallen, loadMeters, type Meters } from "../audio/meters";
 import type { Place } from "../url";
 import { clipAt, NAMED, pianoRollLane, placedClips, trackLanes, type PeaksSource } from "./lanes";
 import { Mixer } from "./Mixer";
@@ -243,8 +243,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     setLoop([a, Math.max(b, a + bar)]);
   }, [loop, tl, clock]);
 
-  // the meters: each stem's level at the time being heard, written straight into its bar (their file fetched once, on
-  // the first play)
+  // the meters: each stem's level at the time being heard, written straight into its bar every frame the screen draws
+  // (between the measured levels, falling steadily as FL's do; their file fetched once, on the first play)
   const audible = state !== "idle";
   const meters = useRef<{ tx: Tx; m: Promise<Meters | null> } | null>(null);
   useEffect(() => {
@@ -255,14 +255,17 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     void meters.current.m.then((m) => {
       if (!m || !live) return;
       const bars = [...document.querySelectorAll<HTMLElement>(".mixer [data-meter]")].map((el) => ({ el, insert: Number(el.dataset.meter), v: -1 }));
+      let then = performance.now();
       const write = () => {
         const s = tl.get();
         const sec = s.t * tick;
+        const now = performance.now(), dt = (now - then) / 1000;
+        then = now;
         for (const b of bars) {
           // (a fader moved moves its meter: the levels are −60 dBFS to 0 as 0 to 1)
           const lv = m.level(b.insert, sec) ?? 0, g = trimRef.current.get(b.insert)?.gain ?? 1;
           const at = lv > 0 && g !== 1 ? Math.max(0, Math.min(1, lv + (20 * Math.log10(Math.max(1e-6, g))) / 60)) : lv;
-          const v = s.playing && !quietRef.current?.has(b.insert) ? Math.round(at * 100) / 100 : 0;
+          const v = s.playing && !quietRef.current?.has(b.insert) ? Math.round(fallen(Math.max(0, b.v), at, dt) * 1000) / 1000 : 0;
           if (v !== b.v) b.el.style.transform = `scaleY(${(b.v = v)})`;
         }
       };

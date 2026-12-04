@@ -91,6 +91,11 @@ button { font: inherit; color: inherit; }
 .rack li.faint button, .rack li.faint .ins { opacity: 0.4; }
 .rack li.off button { text-decoration: line-through; }
 .rack canvas { flex: 1; min-width: 0; display: block; }
+.rack[hidden] { display: none; }
+/* a window's title that folds it away to the bar, and back */
+.pane-bar .fold { flex: none; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.pane-bar .fold i { display: inline-block; width: 0.8em; font-style: normal; }
+.pane-bar .fold:hover, .pane-bar .fold:focus-visible { color: var(--teal); outline: none; }
 
 /* the timeline's parts (the package draws them; the look is the page's) */
 .tl { position: relative; user-select: none; }

@@ -1,9 +1,18 @@
-import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Timeline } from "@jhmcubed/timeline/store";
 import { notesOf, rgb, type Clock, type PlacedNote } from "../transmission/model";
 import type { Song, SongChannel } from "../transmission/types";
 
 const ROW = 18; // px: a channel's row
+const FOLDED = "open-transmission.rack-folded"; // the rack collapsed to its title bar, kept between visits
+
+function keptFolded(): boolean {
+  try {
+    return localStorage.getItem(FOLDED) === "1";
+  } catch {
+    return false;
+  }
+}
 const LIME: [number, number, number] = [185, 255, 0];
 
 /** A channel in the rack: what it plays, and whether FL would show it as steps or as a little piano roll. */
@@ -48,7 +57,8 @@ interface Props {
  * off as saved), the insert it plays into and its name, and what it plays in the bar under the playhead: as FL's step
  * buttons (a step lit where a note starts) or, for a channel with a melody or notes longer than a step, as FL's little
  * piano roll. The step playing is outlined as the song moves. Click a channel: its insert opens (again: it closes).
- * The steps are drawn from the store, never by React.
+ * Its title collapses it to the title bar (the bar playing still counted there) and opens it again. The steps are
+ * drawn from the store, never by React.
  */
 export const Rack = memo(function Rack({ song, tl, clock, open, onOpen }: Props) {
   const stepTicks = clock.ppq / 4; // FL's step: a sixteenth
@@ -56,6 +66,17 @@ export const Rack = memo(function Rack({ song, tl, clock, open, onOpen }: Props)
   const rows = useMemo(() => rackRows(song, stepTicks), [song, stepTicks]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const barShown = useRef<HTMLSpanElement>(null);
+  const [folded, setFolded] = useState(keptFolded);
+  const fold = useCallback(() => {
+    setFolded((f) => {
+      try {
+        localStorage.setItem(FOLDED, f ? "0" : "1");
+      } catch {
+        // (storage refused: it lasts this visit)
+      }
+      return !f;
+    });
+  }, []);
 
   useEffect(() => {
     const cv = canvas.current;
@@ -136,12 +157,14 @@ export const Rack = memo(function Rack({ song, tl, clock, open, onOpen }: Props)
   return (
     <>
       <div className="pane-bar">
-        <span>the channel rack</span>
+        <button type="button" className="fold" aria-expanded={!folded} aria-controls="rack" title={folded ? "open the channel rack" : "collapse the channel rack to its title"} onClick={fold}>
+          <i aria-hidden="true">{folded ? "▸" : "▾"}</i> the channel rack
+        </button>
         <span className="dim">
-          ✼ <span ref={barShown}>bar 1</span> ✼ {rows.length} channels<span className="hint"> ✼ click a channel: its insert</span>
+          ✼ <span ref={barShown}>bar 1</span> ✼ {rows.length} channels{!folded && <span className="hint"> ✼ click a channel: its insert</span>}
         </span>
       </div>
-      <section className="rack" aria-label="the channel rack">
+      <section className="rack" id="rack" aria-label="the channel rack" hidden={folded}>
         <ol>
           {rows.map(({ ch, steps }) => (
             <li

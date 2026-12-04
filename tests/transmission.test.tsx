@@ -389,6 +389,27 @@ describe("playing", () => {
     expect(screen.queryByRole("region", { name: "insert 4: bass" })).toBeNull();
   });
 
+  it("collapses the channel rack to its title bar from its title, and keeps it so", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    const clock = clockOf(tx.song);
+    try {
+      const view = render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} player={new FakePlayer()} />);
+      const title = screen.getByRole("button", { name: /the channel rack$/ });
+      expect(title).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(title);
+      expect(title).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("region", { name: "the channel rack" })).toBeNull();
+      expect(screen.getByText(/^bar \d+$/)).toBeInTheDocument(); // (the bar playing, still counted on the title)
+      view.unmount();
+      render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} player={new FakePlayer()} />);
+      expect(screen.queryByRole("region", { name: "the channel rack" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /the channel rack$/ }));
+      expect(screen.getByRole("region", { name: "the channel rack" })).toBeInTheDocument();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
   it("moves what the automation clips move as the song plays: the fader, the values on the insert's panel", async () => {
     const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
     const clock = clockOf(tx.song);

@@ -46,7 +46,7 @@ Firefox too); Safari and iOS haven't been tried yet.
 - **The channel rack,** under the playlist (F6): every channel that plays notes, in FL's order, with its light, the
   insert it plays into and its name, and beside it the bar under the playhead as FL's step buttons, or as FL's little
   piano roll for a channel with a melody or long notes. The step playing is outlined as the song moves. Click a
-  channel to open its insert. (On a phone it starts hidden.)
+  channel to open its insert. Its title folds it away to the title bar and back (kept). (On a phone it starts hidden.)
 - **The scopes,** down the right beside the playlist, as ghillie keeps three Wave Candys on his master: a
   vectorscope (the stereo picture: mono straight up, each side alone at 45°), a spectrogram (the last few seconds of
   frequencies, each C labelled as FL names them, on a log scale so the sub and the bass have room) and an
@@ -58,7 +58,8 @@ Firefox too); Safari and iOS haven't been tried yet.
   swipe up or down scrolls the tracks.
 - **The mixer,** as FL's compact mixer draws it: a narrow strip for every insert side by side in FL's order, the
   Master first, each tinted its colour with its number on top and its name written upward, a meter that moves with
-  the music, its pan knob and fader, a round switch that mutes (ctrl-click or right-click: solo, as in FL) and S to
+  the music (drawn every frame the screen draws, between the 30 levels a second transmit measured, and falling
+  steadily as FL's do), its pan knob and fader, a round switch that mutes (ctrl-click or right-click: solo, as in FL) and S to
   solo. A gap between strips is a separator ghillie put there in FL, between the song's sections. The wheel moves
   along the strips. With an insert open, the strips it sends to have a lime ▲ at the foot and
   those sending into it a pink ▼ (sc for a sidechain).

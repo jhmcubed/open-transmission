@@ -116,9 +116,11 @@ export function madeUpFiles(): Map<string, Uint8Array | string> {
   files.set(manifest.release.peaks, peaks);
   // the meters: each stem rising over the song, a byte a frame
   const n = Math.ceil((manifest.frames / manifest.sampleRate) * manifest.env.fps);
-  const env = new Uint8Array(n * manifest.env.inserts.length);
+  const env = new Uint8Array(8 + n * manifest.env.inserts.length); // "ENV1", the frames per insert, then the frames
+  env.set([0x45, 0x4e, 0x56, 0x31]);
+  new DataView(env.buffer).setUint32(4, n, true);
   manifest.env.inserts.forEach((_, k) => {
-    for (let f = 0; f < n; f++) env[k * n + f] = Math.round((255 * f) / n);
+    for (let f = 0; f < n; f++) env[8 + k * n + f] = Math.round((255 * f) / n);
   });
   files.set(manifest.env.file, env);
   files.set(manifest.calibration.file, madeUpClick(manifest.calibration.sampleRate, manifest.calibration.clickAt));
