@@ -1,6 +1,7 @@
 /* ghillie.wiki's colours: the abyss, lime, teal on hover, hot pink for accents, no yellow; ✼ between things. */
 :root { color-scheme: dark; --lime: #b9ff00; --teal: #0494aa; --pink: #ff69b4; --dim: rgba(255, 255, 255, 0.62); --faint: rgba(255, 255, 255, 0.28); --rule: rgba(255, 255, 255, 0.12); }
 html, body { margin: 0; background: #000; color: #fff; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { font: 15px/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
 a { color: var(--lime); text-decoration: none; }
 a:hover, a:focus-visible { color: var(--teal); }
@@ -16,12 +17,21 @@ button { font: inherit; color: inherit; }
 .list { padding: 0; list-style: none; margin: 1rem 0; }
 
 /* a transmission */
-.tx { padding: 0.75rem 1rem 2rem; }
+.tx { padding: 0.5rem 1rem 0.35rem; box-sizing: border-box; }
+/* a desk-sized window: FL's, the playlist filling what the header and the mixer leave */
+@media (min-width: 761px) {
+  .tx { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .tx > * { flex: none; }
+  .tx > .arrangement { flex: 1 1 0; min-height: 5rem; max-height: none; }
+  .tx > .roll { max-height: 26vh; overflow: auto; }
+  .tx > .desk { height: var(--desk, clamp(190px, 34vh, 340px)); max-height: calc(100vh - 230px); min-height: 0; }
+  .tx > footer { margin-top: 0.3rem; }
+}
 .tx-head h1 { font-size: 1.2rem; font-weight: normal; margin: 0; color: var(--lime); }
 .tx-head h1 a { color: var(--dim); }
 .tx-head h1 a:hover { color: var(--teal); }
 .tx-head p { margin: 0.15rem 0; font-size: 13px; }
-.where { color: var(--pink); display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.4em; }
+.where { color: var(--pink); font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.4em; }
 .play { background: none; border: 1px solid var(--lime); color: var(--lime); border-radius: 3px; min-width: 2.4em; padding: 1px 8px; cursor: pointer; font-size: 13px; }
 .play:hover, .play:focus-visible { border-color: var(--teal); color: var(--teal); outline: none; }
 .play.playing, .play.starting { background: var(--lime); color: #000; }
@@ -29,6 +39,7 @@ button { font: inherit; color: inherit; }
 .volume { display: inline-flex; align-items: center; gap: 0.4em; }
 .volume input { width: 7em; accent-color: var(--lime); margin: 0; cursor: pointer; }
 .volume span { min-width: 6.5em; }
+.counter { white-space: pre; }
 .heard { margin: 0.2rem 0 0; font-size: 13px; color: var(--pink); min-height: 1.4em; }
 .heard.stems > span:first-child { color: var(--lime); }
 .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0 1.5rem; margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--rule); font-size: 13px; }
@@ -36,10 +47,22 @@ button { font: inherit; color: inherit; }
 .keys dt { color: var(--lime); min-width: 6.5rem; }
 .keys dd { margin: 0; color: var(--dim); }
 
-.arrangement { margin-top: 0.5rem; max-height: 64vh; overflow: auto; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); overscroll-behavior: contain; }
-.arrangement .tl-corner, .arrangement .tl-ruler { position: sticky; top: 0; z-index: 1; background: #000; }
+.arrangement { margin-top: 0.4rem; max-height: 64vh; overflow: auto; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); overscroll-behavior: contain; }
+.arrangement .overview { position: sticky; top: 0; z-index: 2; }
+.arrangement .tl-corner, .arrangement .tl-ruler { position: sticky; top: 12px; z-index: 1; background: #000; }
 .arrangement .tl-ruler { pointer-events: none; }
-.roll { margin-top: 0.5rem; border-bottom: 1px solid var(--rule); }
+.arrangement.panning, .roll.panning, .arrangement.panning .tl-overlay, .roll.panning .tl-overlay { cursor: all-scroll; }
+/* FL's scroll bar over the playlist: the song end to end, the stretch in view as the thumb */
+.overview { height: 12px; margin-left: 116px; background: #000; box-shadow: 0 1px 0 var(--rule); cursor: pointer; touch-action: none; }
+.overview .thumb { position: absolute; top: 2px; bottom: 2px; min-width: 6px; background: rgba(255, 255, 255, 0.16); border-radius: 2px; cursor: grab; }
+.overview .thumb i { position: absolute; top: 0; bottom: 0; width: 4px; background: rgba(255, 255, 255, 0.3); cursor: ew-resize; }
+.overview .thumb i:first-child { left: 0; border-radius: 2px 0 0 2px; }
+.overview .thumb i:last-child { right: 0; border-radius: 0 2px 2px 0; }
+.overview:hover .thumb, .overview.held .thumb { background: rgba(4, 148, 170, 0.45); }
+.overview.held .thumb { cursor: grabbing; }
+.overview .head { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--lime); pointer-events: none; }
+.overview { position: relative; }
+.roll { margin-top: 0.4rem; border-bottom: 1px solid var(--rule); overscroll-behavior: contain; }
 
 /* the timeline's parts (the package draws them; the look is the page's) */
 .tl { position: relative; user-select: none; }
@@ -53,35 +76,57 @@ button { font: inherit; color: inherit; }
 .tl-overlay { position: absolute; top: 0; cursor: crosshair; touch-action: none; }
 .tl-tip { position: absolute; z-index: 2; pointer-events: none; background: rgba(0, 0, 0, 0.92); border: 1px solid var(--rule); border-radius: 3px; padding: 5px 8px; white-space: pre; font-size: 12px; max-width: 440px; overflow: hidden; }
 
-/* the mixer and the insert opened */
-.desk { display: grid; grid-template-columns: minmax(16rem, 22rem) 1fr; gap: 1.25rem; margin-top: 1rem; align-items: start; }
+/* the mixer, docked under the playlist as FL's: its title bar (drag it to resize), the strips side by side, and the
+   insert opened on the right, where FL puts its slots */
+.desk-bar { display: flex; gap: 0.5em; align-items: center; height: 20px; margin-top: 0.35rem; padding: 0 0.4rem; font-size: 12px; color: var(--lime); background: rgba(255, 255, 255, 0.05); border-top: 1px solid var(--rule); cursor: row-resize; user-select: none; touch-action: none; white-space: nowrap; overflow: hidden; }
+.desk-bar .dim { overflow: hidden; text-overflow: ellipsis; }
+.desk-bar:hover { background: rgba(4, 148, 170, 0.18); }
+.desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); gap: 0; align-items: stretch; }
 .desk h2 { font-size: 14px; font-weight: normal; color: var(--lime); margin: 0 0 0.4rem; }
-.mixer ul { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow: auto; }
-.mixer .ins { display: flex; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 2px 6px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; }
-.mixer .ins .name { overflow: hidden; text-overflow: ellipsis; margin-left: 0.5em; }
-.mixer .meter { margin-left: auto; flex: none; width: 3.5em; height: 5px; background: rgba(255, 255, 255, 0.07); }
-.mixer .meter i { display: block; height: 100%; background: var(--lime); transform-origin: left center; transform: scaleX(0); }
-.mixer .ins.open .meter { background: rgba(0, 0, 0, 0.25); }
-.mixer .ins.open .meter i { background: #000; }
-.mixer .ins:hover, .mixer .ins:focus-visible { color: var(--teal); outline: none; background: rgba(4, 148, 170, 0.1); }
-.mixer .ins.open { color: #000; background: var(--lime); }
-.mixer .ins.off .name { text-decoration: line-through; color: var(--dim); }
-.mixer .n, .chain .n { display: inline-block; min-width: 2.2em; color: var(--faint); text-align: right; }
-.mixer .ins.open .n { color: rgba(0, 0, 0, 0.6); }
-.mixer .stem { color: var(--pink); margin-left: 0.4em; }
-.mixer .ins.open .stem { color: #000; }
-.mixer li { display: flex; align-items: center; }
-.mixer li .ins { flex: 1; min-width: 0; }
-.mixer .sm { flex: none; display: flex; gap: 3px; width: 3.6em; justify-content: flex-end; padding-right: 2px; }
-.mixer .sm button { font: inherit; font-size: 10px; line-height: 1; width: 1.6em; height: 1.6em; padding: 0; border: 1px solid var(--rule); border-radius: 2px; background: none; color: var(--dim); cursor: pointer; }
-.mixer .sm button:hover, .mixer .sm button:focus-visible { color: var(--teal); border-color: var(--teal); outline: none; }
+.mixer { min-width: 0; min-height: 0; display: flex; }
+.mixer ol { flex: 1; display: flex; gap: 2px; list-style: none; margin: 0; padding: 4px 4px 0 0; overflow-x: auto; overflow-y: hidden; min-height: 0; }
+.mixer li { flex: none; width: 54px; display: flex; flex-direction: column; min-height: 0; background: rgba(255, 255, 255, 0.035); border-top: 3px solid var(--c, rgba(255, 255, 255, 0.18)); border-radius: 2px 2px 0 0; cursor: pointer; }
+.mixer li.master { width: 62px; margin-right: 8px; }
+.mixer li:hover { background: rgba(4, 148, 170, 0.12); }
+.mixer li.open { background: rgba(185, 255, 0, 0.13); box-shadow: inset 0 0 0 1px var(--lime); }
+.mixer li.link-from { background: rgba(255, 105, 180, 0.1); }
+.mixer .ins { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 3px 4px 2px; font-size: 11px; line-height: 1.25; cursor: pointer; height: 44px; box-sizing: border-box; overflow: hidden; }
+.mixer .ins .n { display: block; color: var(--faint); font-size: 10px; }
+.mixer .ins .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mixer .ins:focus-visible { outline: 1px solid var(--teal); outline-offset: -1px; }
+.mixer li:hover .ins, .mixer .ins:focus-visible { color: var(--teal); }
+.mixer li.open .ins { color: var(--lime); }
+.mixer li.off .name { text-decoration: line-through; color: var(--dim); }
+.mixer .ins .stem { position: absolute; margin-left: 0.3em; }
+.mixer .stem { color: var(--pink); }
+.mixer .ins { position: relative; }
+.mixer .ins .stem { top: 3px; right: 4px; }
+.mixer .sm { display: flex; justify-content: center; align-items: center; gap: 6px; height: 16px; margin-top: 2px; }
+.mixer .sm button { font: inherit; padding: 0; cursor: pointer; }
+.mixer .sm .m { width: 10px; height: 10px; border-radius: 50%; border: 0; background: rgba(185, 255, 0, 0.8); box-shadow: 0 0 4px rgba(185, 255, 0, 0.45); }
+.mixer .sm .m.on { background: #111; box-shadow: inset 0 0 0 1px var(--pink); }
+.mixer .sm .s { font-size: 9px; line-height: 1; width: 14px; height: 13px; border: 1px solid var(--rule); border-radius: 2px; background: none; color: var(--dim); }
+.mixer .sm button:hover, .mixer .sm button:focus-visible { outline: 1px solid var(--teal); outline-offset: 1px; }
 .mixer .sm .s.on { background: var(--lime); border-color: var(--lime); color: #000; }
-.mixer .sm .m.on { background: var(--pink); border-color: var(--pink); color: #000; }
-.mixer li.quiet .ins:not(.open) .name, .mixer li.quiet .ins:not(.open) .n { color: var(--faint); }
+.mixer .pan { display: block; position: relative; width: 16px; height: 16px; margin: 4px auto 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); }
+.mixer .pan i { position: absolute; left: 7px; top: 2px; width: 2px; height: 6px; background: var(--dim); transform-origin: 1px 6px; }
+.mixer .body { flex: 1; min-height: 24px; display: flex; justify-content: center; gap: 6px; padding: 6px 0 4px; }
+.mixer .meter { position: relative; width: 5px; background: rgba(255, 255, 255, 0.07); }
+.mixer .meter i { position: absolute; inset: 0; background: var(--lime); transform-origin: bottom center; transform: scaleY(0); }
+.mixer .fader { position: relative; width: 3px; background: rgba(255, 255, 255, 0.14); }
+.mixer .fader i { position: absolute; left: -6px; width: 15px; height: 5px; margin-bottom: -2.5px; background: rgba(255, 255, 255, 0.75); border-radius: 1px; }
+.mixer li.open .fader i { background: var(--lime); }
+.mixer .foot { display: block; height: 14px; text-align: center; font-size: 10px; line-height: 14px; }
+.mixer li.link-to .foot { color: var(--lime); }
+.mixer li.link-from .foot { color: var(--pink); }
+.mixer li.quiet .name, .mixer li.quiet .n { color: var(--faint); }
+.mixer li.quiet .meter i { opacity: 0.3; }
 .mixer li.arriving .stem { animation: arriving 0.6s ease-in-out infinite alternate; }
 @keyframes arriving { from { opacity: 1; } to { opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) { .mixer li.arriving .stem { animation: none; opacity: 0.4; } }
-.insert { font-size: 13px; margin: 0; }
+.chain .n { display: inline-block; min-width: 2.2em; color: var(--faint); text-align: right; }
+.chain li.empty { min-height: 1.5em; }
+.insert { font-size: 13px; margin: 0; padding: 4px 0.75rem 0.5rem; border-left: 1px solid var(--rule); overflow: auto; min-height: 0; }
 .insert header { display: flex; justify-content: space-between; align-items: baseline; border-left: 3px solid var(--lime); padding-left: 0.5rem; }
 .insert h2 { margin: 0; }
 .insert h3 { font-size: 13px; font-weight: normal; color: var(--pink); margin: 0.9rem 0 0.25rem; }
@@ -94,10 +139,25 @@ button { font: inherit; color: inherit; }
 .chans .hit:hover, .chans .hit:focus-visible { color: var(--teal); outline: none; }
 .chans .sw { display: inline-block; width: 0.7em; height: 0.7em; vertical-align: baseline; margin-right: 0.2em; background: var(--faint); }
 
-footer { margin-top: 2rem; font-size: 12px; }
+footer { margin-top: 1rem; font-size: 12px; }
 
-/* phones: the mixer as a list above the arrangement */
+/* phones: the page scrolls as a page, the mixer under the playlist and the insert under the mixer */
 @media (max-width: 760px) {
-  .desk { grid-template-columns: 1fr; }
-  .arrangement { max-height: 55vh; }
+  .tx { padding: 0.5rem 0.6rem 1rem; }
+  .tx-head h1 { font-size: 1.05rem; }
+  .tx-head p { font-size: 12px; }
+  .arrangement { max-height: 52vh; overscroll-behavior: auto; }
+  .desk { grid-template-columns: minmax(0, 1fr); }
+  .mixer ol { height: 230px; padding-left: 0; }
+  .desk-bar { cursor: default; }
+  .desk-bar .hint { display: none; }
+  .insert { border-left: 0; border-top: 1px solid var(--rule); padding: 0.5rem 0 0; }
+  .keys { grid-template-columns: 1fr; }
+}
+/* a finger: up and down on the playlist scrolls its tracks (sideways still moves the playhead); the bar on top
+   moves along and zooms */
+@media (pointer: coarse) {
+  .arrangement .tl-overlay, .roll .tl-overlay { touch-action: pan-y; }
+  .overview { height: 18px; }
+  .arrangement .tl-corner, .arrangement .tl-ruler { top: 18px; }
 }

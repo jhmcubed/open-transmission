@@ -23,19 +23,30 @@ Firefox too); Safari and iOS haven't been tried yet.
 
 ## What it shows
 
+- **Laid out as FL is:** on a computer the page is one window, the playlist filling what the header and the mixer
+  leave, the mixer docked under it (drag its title bar to make it taller or shorter; the page keeps the height). On a
+  phone it's a page that scrolls: the playlist, the mixer's strips to swipe through, the insert opened under them.
 - **The arrangement,** across the top: FL's playlist as it's saved, a lane for each track under a ruler in bars and
-  beats. A pattern clip shows its notes small inside it, an audio clip its insert's waveform and an automation clip
-  its name. The playhead follows the sound.
-- **The mixer,** below, as a tree: each insert under the one it sends its sound to, from the channels' inserts through
-  the buses to the Master, each with a meter that moves with the music and S and M buttons.
-- **An insert, opened:** its chain in slot order (plugin, vendor, on or off, mix), where it sends and how much, the
-  channels that play into it, and their notes in a piano roll under the arrangement. A drum channel has ▶ hit.
+  beats, and FL's scroll bar over it (drag it to move along, drag its ends to zoom, double-click for the whole song).
+  A pattern clip shows its notes small inside it, an audio clip its insert's waveform and an automation clip its
+  name. The playhead follows the sound, and its counter keeps one width as it counts.
+- **The mouse, as FL's:** the wheel scrolls the tracks up and down, ctrl-wheel (or a trackpad's pinch) zooms around
+  the pointer, shift-wheel moves along the song, and the middle button drags the playlist both ways. On a phone, a
+  swipe up or down scrolls the tracks.
+- **The mixer,** as FL draws it: a strip for every insert side by side in FL's order, the Master first, each with its
+  name and colour, a meter that moves with the music beside its fader where it was saved, its pan, a round switch
+  that mutes (ctrl-click or right-click: solo, as in FL) and S to solo. The wheel moves along the strips. With an
+  insert open, the strips it sends to have a lime ▲ at the foot and those sending into it a pink ▼ (sc for a
+  sidechain).
+- **An insert, opened** (click its strip): on the mixer's right, where FL keeps them, its ten slots in order (plugin,
+  vendor, on or off, mix; the empty ones faint), where it sends and how much, the channels that play into it, and
+  their notes in a piano roll under the arrangement. A drum channel has ▶ hit.
 - **What's heard:** the release, exactly as released, until anything is soloed or muted. Then the stems, every
   insert's own, with a line saying so. Esc goes back to the release.
 - **The address keeps the place:** `/deja-vu?t=33.1&z=17-49&i=106&loop=33-40&solo=12,34&mute=5` is the playhead, the
   bars in view, the insert opened, a loop, and what's soloed and muted. Any moment can be shared as a link.
-- **The keys:** space plays and pauses, the arrows seek, `l` loops the selection in whole bars, `s` and `m` solo and
-  mute the insert opened, and `?` lists the rest.
+- **The keys:** space plays and pauses, the arrows seek, Page Up and Page Down zoom (as in FL), `l` loops the
+  selection in whole bars, `s` and `m` solo and mute the insert opened, and `?` lists the rest.
 
 ## How it's built
 

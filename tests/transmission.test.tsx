@@ -1,4 +1,4 @@
-// The page with the made-up song: the mixer's tree, an insert opened (its panel and its piano roll), the address read
+// The page with the made-up song: the mixer's strips, an insert opened (its panel and its piano roll), the address read
 // when it opens and kept as it moves, no React render while the playhead and the pointer move, and solo and mute.
 import { Profiler } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -20,12 +20,13 @@ const open = async (url: string) => {
 describe("a transmission", () => {
   afterEach(() => at("/"));
 
-  it("draws the mixer as a tree, Master first, each insert under the one it sends to", async () => {
+  it("draws the mixer as FL does, a strip for every insert in FL's order, the Master first", async () => {
     await open(`/${ROUTE}`);
-    const rows = within(screen.getByRole("tree")).getAllByRole("treeitem");
-    expect(rows.map((r) => [r.querySelector(".ins")!.textContent?.replace(/\s+/g, " ").trim(), r.getAttribute("aria-level")])).toEqual([
-      ["0 Master", "1"], ["1 drums", "2"], ["2 kick✼ sc", "3"], ["3 snare✼", "3"], ["4 bass✼", "2"], ["5 vox✼", "2"],
-    ]);
+    const strips = within(screen.getByRole("list", { name: "inserts, in FL's order" })).getAllByRole("listitem");
+    expect(strips.map((r) => r.querySelector(".ins")!.textContent?.replace(/\s+/g, " ").trim())).toEqual(["M Master", "1 drums", "2 kick✼", "3 snare✼", "4 bass✼", "5 vox✼"]);
+    // the switches on every strip with a stem at or under it (all of them here), and a fader and a pan
+    expect(strips.map((r) => r.querySelectorAll(".sm button").length)).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(strips.every((r) => r.querySelector(".fader i") && r.querySelector(".pan i"))).toBe(true);
     expect(screen.getByRole("region", { name: "the arrangement" })).toBeInTheDocument();
     expect(screen.getByText(/open an insert/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "the piano roll" })).toBeNull();
@@ -40,7 +41,11 @@ describe("a transmission", () => {
     expect(within(ins).getByText(/^bass/, { selector: "li" })).toHaveTextContent("plugin ✼ 3x Osc");
     expect(ins).toHaveTextContent("16 notes in the piano roll");
     expect(screen.getByRole("region", { name: "the piano roll" })).toHaveTextContent("bass");
-    expect(screen.getByRole("treeitem", { selected: true })).toHaveTextContent("bass");
+    expect(document.querySelector(".mixer li[aria-current]")).toHaveTextContent("bass");
+    // FL's arrows under the strips: the bass sends to the Master (lime, at its foot), and the kick into it as a sidechain
+    const linked = (k: string) => [...document.querySelectorAll(`.mixer li.link-${k}`)].map((l) => `${l.getAttribute("data-index")} ${l.querySelector(".foot")!.textContent}`);
+    expect(linked("to")).toEqual(["0 ▲"]);
+    expect(linked("from")).toEqual(["2 sc"]);
 
     // the drums bus has no channel of its own and no notes
     fireEvent.click(screen.getByRole("button", { name: /^1 drums/ }));
@@ -55,12 +60,12 @@ describe("a transmission", () => {
   it("opens at the place in its address, and keeps the address with the page", async () => {
     await open(`/${ROUTE}?t=3.2&z=2-5&i=2`);
     expect(screen.getByRole("region", { name: "insert 2: kick" })).toBeInTheDocument();
-    expect(document.querySelector(".where")).toHaveTextContent("bar 3.2 ✼ 0:03.86");
+    expect(document.querySelector(".where")).toHaveTextContent("bar 3.2.00 ✼ 0:03.86");
 
     fireEvent.click(screen.getByRole("button", { name: /^4 bass/ }));
     await waitFor(() => expect(location.search).toBe("?t=3.2&z=2-5&i=4"));
     fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
-    expect(document.querySelector(".where")).toHaveTextContent("bar 4 ✼");
+    expect(document.querySelector(".where")).toHaveTextContent("bar 4.1.00 ✼");
     await waitFor(() => expect(location.search).toBe("?t=4.1&z=2-5&i=4"));
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.keyDown(window, { key: "0" }); // the whole song
@@ -100,7 +105,7 @@ describe("a transmission", () => {
     });
     expect(commits).toBe(mounted);
     // rounds of 40 beats on (stopping at the song's end, beat 32) and 24 back; the last 40 on, then 4 back: beat 28
-    expect(where.textContent).toMatch(/^bar 8 ✼ 0:12\.00/);
+    expect(where.textContent).toMatch(/^bar 8\.1\.00 ✼ 0:12\.00/);
     expect(places.at(-1)).toMatchObject({ t: 7 * BAR, insert: 4 });
   });
 });
@@ -213,7 +218,7 @@ describe("playing", () => {
     expect(t.t).toBeGreaterThan(BAR + 0.3 / (clock.unitMs / 1000));
     const meters = [...document.querySelectorAll<HTMLElement>(".mixer [data-meter]")];
     expect(meters).toHaveLength(4);
-    expect(meters.every((m) => /scaleX\(0\.\d+\)/.test(m.style.transform))).toBe(true);
+    expect(meters.every((m) => /scaleY\(0\.\d+\)/.test(m.style.transform))).toBe(true);
     expect(places.length).toBe(placed); // the address waits while it plays
 
     // a seek while it plays moves the sound and doesn't stop it
@@ -224,7 +229,7 @@ describe("playing", () => {
     fireEvent.keyDown(window, { key: " " });
     expect(player.calls.at(-1)).toBe("pause");
     expect(screen.getByRole("button", { name: "play" })).toBeInTheDocument();
-    expect(meters.every((m) => m.style.transform === "scaleX(0)")).toBe(true);
+    expect(meters.every((m) => m.style.transform === "scaleY(0)")).toBe(true);
     await wait(10);
     expect(places.at(-1)!.t).toBeGreaterThanOrEqual(2 * BAR);
   });
@@ -369,9 +374,9 @@ describe("playing", () => {
     });
     expect(row(2).classList.contains("arriving")).toBe(false);
     const meter = (i: number) => document.querySelector<HTMLElement>(`[data-meter="${i}"]`)!.style.transform;
-    expect(meter(5)).toBe("scaleX(0)");
-    expect(meter(3)).toBe("scaleX(0)");
-    expect(meter(2)).toMatch(/scaleX\(0\.\d+\)/);
+    expect(meter(5)).toBe("scaleY(0)");
+    expect(meter(3)).toBe("scaleY(0)");
+    expect(meter(2)).toMatch(/scaleY\(0\.\d+\)/);
     expect(line()).toContain("the limiter: −3.2 dB");
     fireEvent.keyDown(window, { key: " " });
 

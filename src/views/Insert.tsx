@@ -2,6 +2,8 @@ import { memo } from "react";
 import { faderPct, panText, rgb } from "../transmission/model";
 import type { Song } from "../transmission/types";
 
+const SLOTS = 10; // an FL insert's effect slots
+
 interface Props {
   song: Song;
   index: number;
@@ -45,20 +47,25 @@ export const Insert = memo(function Insert({ song, index, notes, onClose, hits, 
         </p>
       )}
       <h3>the chain</h3>
-      {ins.slots.length ? (
-        <ol className="chain">
-          {ins.slots.map((s) => (
-            <li key={s.slot} className={s.on ? "" : "off"}>
-              <span className="n">{s.slot + 1}</span> {s.plugin}
+      {/* FL's ten slots, in order, the empty ones faint */}
+      <ol className="chain">
+        {Array.from({ length: Math.max(SLOTS, ...ins.slots.map((s) => s.slot + 1)) }, (_, k) => {
+          const s = ins.slots.find((x) => x.slot === k);
+          return s ? (
+            <li key={k} className={s.on ? "" : "off"}>
+              <span className="n">{k + 1}</span> {s.plugin}
               {s.vendor && <span className="dim"> ✼ {s.vendor}</span>}
               {!s.on && <span className="dim"> ✼ off</span>}
               {s.mix < 1 && <span className="dim"> ✼ mix {Math.round(s.mix * 100)}%</span>}
             </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="dim">no effects</p>
-      )}
+          ) : (
+            <li key={k} className="empty" aria-hidden="true">
+              <span className="n">{k + 1}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {!ins.slots.length && <p className="dim">no effects</p>}
       <h3>what plays into it</h3>
       {chans.length ? (
         <ul className="chans">

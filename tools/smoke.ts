@@ -25,10 +25,10 @@ try {
   await b.until("document.querySelectorAll('.arrangement .tl-lane').length > 0");
   check(await b.js(`document.title === "a made-up song ✼ open transmission"`), "opens the transmission at its address");
   check((await b.js<number>("document.querySelectorAll('.arrangement .tl-lane').length")) === 5, "a lane for each of the playlist's 5 tracks");
-  check((await b.js<string>("[...document.querySelectorAll('[role=treeitem]')].map((e) => e.getAttribute('aria-level')).join()")) === "1,2,3,3,2,2", "the mixer as a tree");
+  check((await b.js<string>("[...document.querySelectorAll('.mixer li')].map((e) => e.dataset.index).join()")) === "0,1,2,3,4,5", "the mixer as FL's strips, in its order");
   check(await b.js(`!!document.querySelector('[aria-label="insert 4: bass"]')`), "the insert in the address opened");
   check((await b.js<number>("document.querySelectorAll('.roll .tl-lane').length")) === 1, "its piano roll");
-  check((await b.js<string>("document.querySelector('.where span').textContent")).startsWith("bar 3.2 ✼"), "the playhead where the address put it");
+  check((await b.js<string>("document.querySelector('.where span').textContent")).startsWith("bar 3.2.00 ✼"), "the playhead where the address put it");
   await b.until(`performance.getEntriesByType("resource").some((e) => e.name.endsWith("/peaks/5.bin"))`).catch(() => {});
   check(media.asked.includes(`${prefix}peaks/5.bin`), "an audio clip's waveform fetched when it's drawn");
   await b.js(`[...document.querySelectorAll('.mixer .ins')].find((e) => e.textContent.startsWith('2 kick')).click()`);
@@ -52,7 +52,7 @@ try {
     })()`),
     "the volume: the release as released at the top, turned down, kept",
   );
-  check(await b.js(`[...document.querySelectorAll('.mixer [data-meter]')].some((m) => /scaleX\\(0\\.[1-9]/.test(m.style.transform))`), "the meters move");
+  check(await b.js(`[...document.querySelectorAll('.mixer [data-meter]')].some((m) => /scaleY\\(0\\.[1-9]/.test(m.style.transform))`), "the meters move");
   // solo the drums bus: the stems play (through the limiter's worklet), and a line says so
   await b.js(`document.querySelector('[aria-label="solo drums"]').click()`);
   await b.until(`window.transmission.engine.heard === "stems"`, 5000).catch(() => {});

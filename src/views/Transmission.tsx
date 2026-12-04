@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createTimeline } from "@jhmcubed/timeline/store";
 import { Timeline } from "@jhmcubed/timeline/Timeline";
 import { useTimelineKeys, type KeyMap } from "@jhmcubed/timeline/keys";
 import type { Lane } from "@jhmcubed/timeline/lanes";
-import { barsBeats, clockOf, grid, mixerParents, notesOf, readout, rgb } from "../transmission/model";
+import { barsBeats, clockOf, counter, grid, mixerParents, notesOf, readout, rgb } from "../transmission/model";
 import { readPeaks, type Peaks, type Transmission as Tx } from "../transmission/load";
 import { Engine, type EngineState, type Heard, type Player } from "../audio/engine";
 import { isRelease, NO_MIX, sounding, toggle as toggleMix, withStems, type Mix } from "../audio/mix";
@@ -13,9 +13,23 @@ import type { Place } from "../url";
 import { pianoRollLane, trackLanes, type PeaksSource } from "./lanes";
 import { Mixer } from "./Mixer";
 import { Insert } from "./Insert";
+import { Overview } from "./Overview";
+import { useFlMouse } from "./playlist";
 
 const VOLUME = "open-transmission.volume"; // the listener's volume, kept between visits (dB against the release)
+const DESK = "open-transmission.mixer"; // the mixer's height, as dragged, kept between visits (px)
+const DESK_MIN = 150;
 const STEMS_ARE = "each insert as it leaves its own fader, without the buses, the pre-master and the master chain; a limiter here keeps their sum from clipping";
+
+/** The mixer's height kept from the last visit (px), or null: the stylesheet's, by the window's height. */
+function keptDesk(): number | null {
+  try {
+    const v = Number(localStorage.getItem(DESK));
+    return v >= DESK_MIN && v <= 4000 ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The volume kept from the last visit, in dB against the release as released (0, the top, unless one was kept). */
 function keptVolume(): number {
@@ -33,10 +47,13 @@ const volumeText = (db: number) => (db === 0 ? "as released" : `${db.toFixed(1).
 const KEYS: [string, string][] = [
   ["space", "play, pause"],
   ["← →", "a beat (shift: a bar)"],
-  ["+ −", "zoom; 0 shows it all"],
+  ["+ − PgUp PgDn", "zoom; 0 shows it all"],
   ["Home End", "the start, the end"],
-  ["wheel", "zoom (shift: move along)"],
+  ["wheel", "scroll the tracks (ctrl: zoom; shift: move along)"],
+  ["middle-drag", "move the playlist both ways"],
+  ["the bar on top", "drag it to move along, its ends to zoom"],
   ["click, drag", "move the playhead; shift-drag selects"],
+  ["the mixer", "click a strip to open it; the round switch mutes (ctrl- or right-click: solo); drag its title to resize"],
   ["l", "loop the selection, in whole bars (again: stop looping)"],
   ["s m", "solo, mute the insert opened (the stems play while anything is)"],
   ["Esc", "back to the release; again: close the insert"],
@@ -180,7 +197,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         const sec = s.t * tick;
         for (const b of bars) {
           const v = s.playing && !quietRef.current?.has(b.insert) ? Math.round((m.level(b.insert, sec) ?? 0) * 100) / 100 : 0;
-          if (v !== b.v) b.el.style.transform = `scaleX(${(b.v = v)})`;
+          if (v !== b.v) b.el.style.transform = `scaleY(${(b.v = v)})`;
         }
       };
       write();
@@ -189,7 +206,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     return () => {
       live = false;
       off();
-      document.querySelectorAll<HTMLElement>(".mixer [data-meter]").forEach((el) => (el.style.transform = "scaleX(0)"));
+      document.querySelectorAll<HTMLElement>(".mixer [data-meter]").forEach((el) => (el.style.transform = "scaleY(0)"));
     };
   }, [audible, tx, tl, tick, quiet]);
 
@@ -270,6 +287,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       " ": toggle,
       ArrowRight: step(1),
       ArrowLeft: step(-1),
+      PageUp: () => tl.zoom(0.7), // (FL's own: zoom in and out around the playhead)
+      PageDown: () => tl.zoom(1 / 0.7),
       "[": () => {}, // one speed: a faster one would raise the pitch
       "]": () => {},
       l: toggleLoop,
@@ -298,7 +317,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     let last = "";
     const write = () => {
       const s = tl.get();
-      if (where.current) where.current.textContent = readout(clock, s.t);
+      if (where.current) where.current.textContent = counter(clock, s.t);
       const key = `${Math.round(s.t)}|${s.from}|${s.to}|${openRef.current}|${loopRef.current}|${mixRef.current.solo}/${mixRef.current.mute}`;
       if (key === last || s.playing) return;
       last = key;
@@ -311,8 +330,45 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     onPlace?.(place());
   }, [open, loop, mix, onPlace, place]);
 
+  // FL's mouse on the playlist and the piano roll
+  const arrangement = useRef<HTMLElement>(null);
+  const rollBox = useRef<HTMLElement>(null);
+  useFlMouse(arrangement, tl);
+  useFlMouse(rollBox, tl);
+
+  // the mixer's height: its title bar dragged, as an FL window's edge, written without a render and kept
+  const page = useRef<HTMLElement>(null);
+  const desk0 = useMemo(keptDesk, []);
+  const resize = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !page.current) return;
+    e.preventDefault();
+    const bar = e.currentTarget, main = page.current;
+    const start = e.clientY, h0 = main.querySelector<HTMLElement>(".desk")?.offsetHeight ?? desk0 ?? 300;
+    const most = () => Math.max(DESK_MIN, window.innerHeight - 260);
+    let h = h0;
+    bar.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => {
+      h = Math.round(Math.max(DESK_MIN, Math.min(most(), h0 + start - m.clientY)));
+      main.style.setProperty("--desk", `${h}px`);
+    };
+    const up = () => {
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("pointerup", up);
+      bar.removeEventListener("pointercancel", up);
+      try {
+        localStorage.setItem(DESK, String(h));
+      } catch {
+        // (storage refused: it lasts this visit)
+      }
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", up);
+    bar.addEventListener("pointercancel", up);
+  }, [desk0]);
+  const stemCount = useMemo(() => song.inserts.filter((i) => i.stem).length, [song]);
+
   return (
-    <main className="tx">
+    <main className="tx" ref={page} style={desk0 ? ({ "--desk": `${desk0}px` } as CSSProperties) : undefined}>
       <header className="tx-head">
         <h1>
           <a href="/">open transmission</a> ✼ {manifest.title}
@@ -326,7 +382,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           <button type="button" className={`play ${state}`} onClick={toggle} aria-label={state === "idle" ? "play" : "pause"}>
             {state === "idle" ? "▶" : "❚❚"}
           </button>{" "}
-          <span ref={where} />
+          <span ref={where} className="counter" />
           {loop && <span className="dim"> ✼ looping bars {barsBeats(clock, loop[0])}–{Math.round(loop[1] / clock.barTicks)}</span>}{" "}
           {state === "starting" && <span className="dim">✼ receiving…</span>}
           <span className="dim">✼</span>
@@ -374,14 +430,21 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           ))}
         </dl>
       )}
-      <section className="arrangement" aria-label="the arrangement">
+      <section className="arrangement" aria-label="the arrangement" ref={arrangement}>
+        <Overview tl={tl} />
         <Timeline tl={tl} lanes={lanes} format={format} title={title} grid={gridOf} label="the playlist" />
       </section>
       {roll.length > 0 && (
-        <section className="roll" aria-label="the piano roll">
+        <section className="roll" aria-label="the piano roll" ref={rollBox}>
           <Timeline tl={tl} lanes={roll} format={format} title={title} grid={gridOf} label="the piano roll" />
         </section>
       )}
+      <div className="desk-bar" role="separator" aria-orientation="horizontal" aria-label="the mixer's edge: drag to make it taller or shorter" onPointerDown={resize}>
+        <span>the mixer</span>
+        <span className="dim">
+          ✼ {song.inserts.length} inserts, {stemCount} with a stem<span className="hint"> ✼ click a strip to open it ✼ the round switch mutes, S solos (ctrl-click the switch: solo)</span>
+        </span>
+      </div>
       <div className="desk">
         <Mixer song={song} open={open} onOpen={setOpen} metered={metered} mix={mix} mixable={mixable} quiet={quiet} onMix={onMix} onTouch={onTouch} />
         {open != null ? (

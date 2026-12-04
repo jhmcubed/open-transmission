@@ -2,7 +2,7 @@
 // What the page reads from a song, the address both ways, the loader and the lanes: against the made-up song.
 import { describe, expect, it, vi } from "vitest";
 import type { LaneView } from "@jhmcubed/timeline/lanes";
-import { barsBeats, clockOf, faderPct, grid, keyName, mixerTree, notesOf, panText, parseBarsBeats, readout, treeRows } from "../src/transmission/model.ts";
+import { barsBeats, clockOf, counter, faderPct, grid, keyName, mixerTree, notesOf, panText, parseBarsBeats, readout, treeRows } from "../src/transmission/model.ts";
 import { loadTransmission, MEDIA, mediaBase, NotFound, peakRange, readPeaks } from "../src/transmission/load.ts";
 import { readPlace, routeOf, writePlace } from "../src/url.ts";
 import { NO_MIX } from "../src/audio/mix.ts";
@@ -28,6 +28,17 @@ describe("the clock", () => {
   it("shows FL's own bar when the stretch starts later", () => {
     expect(readout(c, BAR)).toBe("bar 2 ✼ 0:01.71");
     expect(readout({ ...c, firstBar: 17 }, BAR)).toBe("bar 2 ✼ FL bar 18 ✼ 0:01.71");
+  });
+
+  it("counts the playhead over the playlist at one width the whole song, as FL's counter does", () => {
+    expect(counter(c, BAR + 96 + 5)).toBe("bar 2.2.05 ✼ 0:02.17");
+    // a longer song: the bar padded to its last bar's width, and minutes to its last minute's
+    const long = { ...c, length: 120 * BAR, firstBar: 3 };
+    expect(counter(long, 0)).toBe("bar   1.1.00 ✼ FL bar   3 ✼ 0:00.00");
+    expect(counter(long, 99 * BAR + 3 * 96 + 47)).toBe("bar 100.4.47 ✼ FL bar 102 ✼ 2:51.21");
+    const widths = new Set<number>();
+    for (let t = 0; t <= long.length; t += 37) widths.add(counter(long, t).length);
+    expect([...widths]).toHaveLength(1);
   });
 
   it("steps the ruler in sixteenths, eighths, beats, then bars doubling", () => {

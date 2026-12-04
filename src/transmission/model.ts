@@ -58,6 +58,20 @@ export function readout(c: Clock, t: number): string {
   return `bar ${barsBeats(c, t)}${fl} ✼ ${clockTime(c, t)}`;
 }
 
+/** The playhead's counter over the playlist, as FL's own: bar, beat and tick always, each as wide as the song's
+ *  longest ("bar  9.1.00 ✼ 0:12.40" under "bar 55.3.48 ✼ 0:59.32"), so in a fixed-width font it never shifts while it
+ *  counts. */
+export function counter(c: Clock, t: number): string {
+  const tt = Math.max(0, Math.round(t));
+  const bar = Math.floor(tt / c.barTicks) + 1, within = tt % c.barTicks;
+  const beat = Math.floor(within / c.beatTicks) + 1, tick = within % c.beatTicks;
+  const lastBar = Math.floor(c.length / c.barTicks) + 1;
+  const pad = (n: number, most: number, fill = " ") => String(n).padStart(String(most).length, fill);
+  const fl = c.firstBar > 1 ? ` ✼ FL bar ${pad(Math.floor(tt / c.barTicks) + c.firstBar, lastBar + c.firstBar - 1)}` : "";
+  const s = seconds(c, tt), most = seconds(c, c.length);
+  return `bar ${pad(bar, lastBar)}.${beat}.${pad(tick, c.beatTicks - 1, "0")}${fl} ✼ ${pad(Math.floor(s / 60), Math.floor(most / 60))}:${(s % 60).toFixed(2).padStart(5, "0")}`;
+}
+
 /** The ruler's step: sixteenths, eighths and beats close up, then a bar, doubling. */
 export function grid(c: Clock, raw: number): number {
   const steps = [c.beatTicks / 4, c.beatTicks / 2, c.beatTicks];
