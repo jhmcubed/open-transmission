@@ -53,6 +53,13 @@ try {
     "the volume: the release as released at the top, turned down, kept",
   );
   check(await b.js(`[...document.querySelectorAll('.mixer [data-meter]')].some((m) => /scaleY\\(0\\.[1-9]/.test(m.style.transform))`), "the meters move");
+  check(
+    await b.js(`(() => {
+      const t = window.transmission.engine.scopes(), c = [...document.querySelectorAll('.scope canvas')];
+      return !!t && t.left.fftSize === 2048 && t.mono.fftSize === 8192 && c.length === 6 && c.every((x) => x.width > 50 && x.height > 50);
+    })()`),
+    "the scopes listening to what's heard, drawn at their size",
+  );
   // solo the drums bus: the stems play (through the limiter's worklet), and a line says so
   await b.js(`document.querySelector('[aria-label="solo drums"]').click()`);
   await b.until(`window.transmission.engine.heard === "stems"`, 5000).catch(() => {});

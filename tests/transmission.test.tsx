@@ -331,7 +331,7 @@ describe("playing", () => {
     expect(player.mixes.at(-1)).toBeNull(); // the release again
   });
 
-  it("shows and hides FL's windows with F5, F7 and F9, and keeps them so", async () => {
+  it("shows and hides FL's windows with F5, F7 and F9 (and the scopes), and keeps them so", async () => {
     const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
     const clock = clockOf(tx.song);
     try {
@@ -345,6 +345,12 @@ describe("playing", () => {
       fireEvent.click(screen.getByRole("button", { name: "mixer" }));
       expect(document.querySelector(".mixer")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "piano roll" })).toHaveAttribute("aria-pressed", "false");
+      // the scopes, beside the playlist: a button of their own
+      expect(screen.getByRole("complementary", { name: "the scopes" })).toBeInTheDocument();
+      expect(screen.getAllByRole("img").map((e) => e.getAttribute("aria-label")!.split(":")[0])).toEqual(["the vectorscope", "the spectrogram", "the oscilloscope"]);
+      fireEvent.click(screen.getByRole("button", { name: "scopes" }));
+      expect(screen.queryByRole("complementary", { name: "the scopes" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "scopes" }));
       view.unmount();
       render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "?i=2")} player={new FakePlayer()} />);
       expect(document.querySelector(".roll")).toBeNull();

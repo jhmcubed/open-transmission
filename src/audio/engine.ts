@@ -6,7 +6,8 @@
 // clock once the ones that sound around the playhead are decoded (the release plays on until they are). Every piece →
 // its own gain (its seams and fades) → this playback's bus for its track (faded out at a seek or a pause) → the
 // track's gain (solo, mute, the switch, a fader moved) → a stem's pan (a knob turned) → the release (held back by the limiter's lookahead, so the two stay lined
-// up), or the stems summed through the limiter → the volume → the speakers.
+// up), or the stems summed through the limiter → the master as heard (where the scopes listen, as Wave Candy in the
+// master's slots does: before the listener's volume) → the volume → the speakers.
 //
 // Levels: the release as released (gain 1), and every stem by the one gain that makes their sum, unlimited, as loud
 // as the release (transmit's fair levels: gains.stems / gains.release). At that loudness their sum peaks well over
@@ -78,8 +79,18 @@ export interface Player {
   limiting(): number;
   /** a drum channel's hit, over whatever plays: false when it has none or it didn't arrive */
   hit(channel: number): Promise<boolean>;
+  /** the scopes' taps on what's heard, before the volume (null until the sound's first started) */
+  scopes?(): Scopes | null;
   on(fn: () => void): () => void;
   dispose(): void;
+}
+
+/** Where the scopes read the sound: each side's samples, and both summed for the spectrum (finer, for the bass). */
+export interface Scopes {
+  left: AnalyserNode;
+  right: AnalyserNode;
+  mono: AnalyserNode;
+  sampleRate: number;
 }
 
 /** A stem's fader and pan as the listener left them, against the project as saved: a gain (1: as saved) and a pan
@@ -116,6 +127,7 @@ export function trackOf(id: string, t: Transmission["manifest"]["release"], samp
  *  as long as the limiter holds the stems) and the stems (into the limiter, once it's in), and the volume. */
 interface Graph {
   out: GainNode;
+  heard: GainNode; // the release or the limited stems, before the volume
   stems: GainNode;
   delay: DelayNode;
   track: GainNode[];
@@ -126,8 +138,10 @@ interface Graph {
 function graphOf(ctx: BaseAudioContext, tracks: number): Graph {
   const out = ctx.createGain();
   out.connect(ctx.destination);
+  const heard = ctx.createGain();
+  heard.connect(out);
   const delay = ctx.createDelay(0.1);
-  delay.connect(out);
+  delay.connect(heard);
   const stems = ctx.createGain();
   const pan: (StereoPannerNode | null)[] = [];
   const track = Array.from({ length: tracks }, (_, t) => {
@@ -139,7 +153,7 @@ function graphOf(ctx: BaseAudioContext, tracks: number): Graph {
     else g.connect(t === 0 ? delay : stems);
     return g;
   });
-  return { out, stems, delay, track, pan, levels: track.map(() => 0) };
+  return { out, heard, stems, delay, track, pan, levels: track.map(() => 0) };
 }
 
 /** A track's gain to `v` from context time `at`, over `dur`. */
@@ -311,7 +325,7 @@ export class Engine implements Player {
     g.out.gain.value = this.volume;
     this.limiterIn = limiterFor(ctx, limiterUrl).then(({ node, delay, worklet }) => {
       if (this.ctx !== ctx) return;
-      g.stems.connect(node).connect(g.out);
+      g.stems.connect(node).connect(g.heard);
       g.delay.delayTime.value = delay;
       this.pathDelay = delay;
       this.worklet = !!worklet;
@@ -876,9 +890,9 @@ export class Engine implements Player {
     this.applyPans(g, 0);
     if (o.limit) {
       const { node, delay } = await limiterFor(off, limiterUrl);
-      g.stems.connect(node).connect(g.out);
+      g.stems.connect(node).connect(g.heard);
       g.delay.delayTime.value = delay;
-    } else g.stems.connect(g.out);
+    } else g.stems.connect(g.heard);
     if (changes.length) {
       let was: Heard = "release";
       this.tracks.forEach((_, t) => level(g, t, this.levelOf(t, null), 0, 0));
@@ -890,6 +904,26 @@ export class Engine implements Player {
     } else plays.forEach(({ t }) => level(g, t, 1, 0, 0));
     for (const p of list) if (this.buffers.has(`${p.track}:${p.seg}`)) this.startPiece(p, p.a - from, off, g.track[p.track]);
     return off.startRendering();
+  }
+
+  private taps: Scopes | null = null;
+  scopes(): Scopes | null {
+    if (this.taps || !this.ctx || !this.graph) return this.taps;
+    const ctx = this.ctx, split = ctx.createChannelSplitter(2);
+    const tap = (fft: number) => {
+      const a = ctx.createAnalyser();
+      a.fftSize = fft;
+      a.smoothingTimeConstant = 0;
+      return a;
+    };
+    const left = tap(2048), right = tap(2048), mono = tap(8192); // (8,192: a bin every 5.4 Hz, so the sub's notes part)
+    mono.minDecibels = -96;
+    mono.maxDecibels = -6;
+    this.graph.heard.connect(split);
+    split.connect(left, 0);
+    split.connect(right, 1);
+    this.graph.heard.connect(mono); // (an analyser hears its input summed to mono)
+    return (this.taps = { left, right, mono, sampleRate: ctx.sampleRate });
   }
 
   async hit(channel: number): Promise<boolean> {
@@ -926,6 +960,7 @@ export class Engine implements Player {
     this.subs.clear();
     void this.ctx?.close();
     this.ctx = null;
+    this.taps = null;
     this.buffers.clear();
   }
 }

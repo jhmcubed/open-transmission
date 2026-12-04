@@ -14,13 +14,14 @@ import { clipAt, pianoRollLane, placedClips, trackLanes, type PeaksSource } from
 import { Mixer } from "./Mixer";
 import { Insert } from "./Insert";
 import { Overview } from "./Overview";
+import { Scopes } from "./Scopes";
 import { useFlMouse } from "./playlist";
 
 const VOLUME = "open-transmission.volume"; // the listener's volume, kept between visits (dB against the release)
 const DESK = "open-transmission.mixer"; // the mixer's height, as dragged, kept between visits (px)
 const DESK_MIN = 150;
 const PANES = "open-transmission.panes"; // the windows hidden (F5, F7, F9), kept between visits
-type Pane = "playlist" | "roll" | "mixer";
+type Pane = "playlist" | "roll" | "mixer" | "scopes";
 const CLIP_HEAD = 14; // px: a clip's name strip, where a click opens its insert (lanes.ts draws it 12 px under a 1 px edge)
 const STEMS_ARE = "each insert as it leaves its own fader, without the buses, the pre-master and the master chain; a limiter here keeps their sum from clipping";
 
@@ -34,11 +35,13 @@ function keptDesk(): number | null {
   }
 }
 
-/** The windows hidden at the last visit. */
+/** The windows hidden at the last visit (a first visit on a phone: the scopes, to spare its battery). */
 function keptPanes(): Set<Pane> {
   try {
-    const v = JSON.parse(localStorage.getItem(PANES) ?? "[]");
-    return new Set((Array.isArray(v) ? v : []).filter((p): p is Pane => p === "playlist" || p === "roll" || p === "mixer"));
+    const kept = localStorage.getItem(PANES);
+    if (kept == null) return new Set(typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches ? ["scopes"] : []);
+    const v = JSON.parse(kept);
+    return new Set((Array.isArray(v) ? v : []).filter((p): p is Pane => ["playlist", "roll", "mixer", "scopes"].includes(p)));
   } catch {
     return new Set();
   }
@@ -510,7 +513,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   const stemCount = useMemo(() => song.inserts.filter((i) => i.stem).length, [song]);
 
   return (
-    <main className={`tx${hidden.has("playlist") ? " no-playlist" : ""}`} ref={page} style={desk0 ? ({ "--desk": `${desk0}px` } as CSSProperties) : undefined}>
+    <main className={`tx${hidden.has("playlist") ? " no-playlist" : ""}${hidden.has("scopes") ? "" : " with-scopes"}`} ref={page} style={desk0 ? ({ "--desk": `${desk0}px` } as CSSProperties) : undefined}>
       <header className="tx-head">
         <h1>
           <a href="/">open transmission</a> ✼ {manifest.title}
@@ -545,8 +548,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           </label>
           <span className="dim">✼</span>
           <span className="panes" role="group" aria-label="FL's windows">
-            {([["playlist", "playlist", "F5"], ["roll", "piano roll", "F7"], ["mixer", "mixer", "F9"]] as const).map(([p, name, key]) => (
-              <button key={p} type="button" aria-pressed={!hidden.has(p)} title={`${hidden.has(p) ? "show" : "hide"} the ${name} (${key})`} onClick={() => togglePane(p)}>
+            {([["playlist", "playlist", " (F5)"], ["roll", "piano roll", " (F7)"], ["mixer", "mixer", " (F9)"], ["scopes", "scopes", ": the vectorscope, spectrogram and oscilloscope"]] as const).map(([p, name, more]) => (
+              <button key={p} type="button" aria-pressed={!hidden.has(p)} title={`${hidden.has(p) ? "show" : "hide"} the ${name}${more}`} onClick={() => togglePane(p)}>
                 {name}
               </button>
             ))}
@@ -580,6 +583,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           ))}
         </dl>
       )}
+      <div className="upper">
+      <div className="lanes">
       {!hidden.has("playlist") && (
         <>
           <div className="pane-bar">
@@ -605,6 +610,17 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           </section>
         </>
       )}
+      </div>
+      {!hidden.has("scopes") && (
+        <aside className="scopes" aria-label="the scopes">
+          <div className="pane-bar">
+            <span>the scopes</span>
+            <span className="dim">✼ the master, as heard</span>
+          </div>
+          <Scopes player={engine} />
+        </aside>
+      )}
+      </div>
       {!hidden.has("mixer") && (
         <>
           <div className="desk-bar pane-bar" role="separator" aria-orientation="horizontal" aria-label="the mixer's edge: drag to make it taller or shorter" onPointerDown={resize}>

@@ -35,6 +35,12 @@ Firefox too); Safari and iOS haven't been tried yet.
   name. The playhead follows the sound, and its counter keeps one width as it counts. Click a clip's name to open the
   insert its sound goes through: that insert's clips stay lit and the rest go faint. Double-click a clip to loop its
   bars (again to stop).
+- **The scopes,** down the right beside the playlist, as ghillie keeps three Wave Candys on his master: a
+  vectorscope (the stereo picture: mono straight up, each side alone at 45°), a spectrogram (the last few seconds of
+  frequencies, each C labelled as FL names them, on a log scale so the sub and the bass have room) and an
+  oscilloscope (the wave, held still on a rising zero crossing). They read what's heard, the release or the stems as
+  soloed, muted and moved, before the listener's volume, as Wave Candy in the master's slots does. Drawn only while it
+  plays; the scopes button hides them (on a phone they start hidden, a row of three under the playlist).
 - **The mouse, as FL's:** the wheel scrolls the tracks up and down, ctrl-wheel (or a trackpad's pinch) zooms around
   the pointer, shift-wheel moves along the song, and the middle button drags the playlist both ways. On a phone, a
   swipe up or down scrolls the tracks.
