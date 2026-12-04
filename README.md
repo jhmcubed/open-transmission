@@ -60,13 +60,17 @@ Firefox too); Safari and iOS haven't been tried yet.
   Master first, each tinted its colour with its number on top and its name written upward, a meter that moves with
   the music (drawn every frame the screen draws, between the 30 levels a second transmit measured, and falling
   steadily as FL's do), its pan knob and fader, a round switch that mutes (ctrl-click or right-click: solo, as in FL) and S to
-  solo. A gap between strips is a separator ghillie put there in FL, between the song's sections. The wheel moves
+  solo. Solo and mute follow every route an insert sends on, as FL's do: soloing a bus plays everything that reaches
+  it by any route, and muting one silences what can only reach the Master through it. A send (a reverb's bus, or a
+  parallel chain: everything sent to it also reaches the Master another way, and mostly louder) adds nothing the
+  stems hold, so its S plays what's sent to it, as it is, and it has no M. A gap between strips is a separator ghillie put there in FL, between the song's sections. The wheel moves
   along the strips. With an insert open, the strips it sends to have a lime ▲ at the foot and
   those sending into it a pink ▼ (sc for a sidechain).
 - **The faders and pan knobs work:** drag one up or down as in FL (ctrl or shift: fine), or focus it and use the
   arrow keys; double-click puts it back where the project saved it. A moved fader or knob turns pink, and the stems
   play. A fader moves its own stem by FL's own fader law (gain = value^2.832, so the top, 125%, is +5.5 dB), and its
-  meter with it; a bus's fader moves every stem under it. The stems were rendered with every fader where it was saved,
+  meter with it; a bus's fader moves every stem under it (each stem hangs from the loudest bus it sends to that isn't
+  a send), and a send's fader moves nothing. The stems were rendered with every fader where it was saved,
   so the faders start there. A bus's effects aren't in the stems, so turning a bus down is a plain gain: a compressor
   on it won't answer the change as it would in FL. A knob pans its stem (a bus's, every stem under it) on top of where
   the project put it.

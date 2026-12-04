@@ -3,7 +3,7 @@ import { createTimeline } from "@jhmcubed/timeline/store";
 import { Timeline } from "@jhmcubed/timeline/Timeline";
 import { useTimelineKeys, type KeyMap } from "@jhmcubed/timeline/keys";
 import type { Lane } from "@jhmcubed/timeline/lanes";
-import { barsBeats, clockOf, counter, grid, mixerParents, notesOf, readout, rgb } from "../transmission/model";
+import { barsBeats, clockOf, counter, feeding, grid, mixerGraph, notesOf, readout, rgb } from "../transmission/model";
 import { readPeaks, type Peaks, type Transmission as Tx } from "../transmission/load";
 import { Engine, type EngineState, type Heard, type Player } from "../audio/engine";
 import { FADER_TOP, isRelease, NO_MIX, PAN_FULL, setDesk as deskWith, sounding, toggle as toggleMix, trims, withStems, type Desk, type Mix } from "../audio/mix";
@@ -142,13 +142,15 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
 
   // solo and mute: what's asked for (and in the address), the stems that sound under it (null: the release), and the
   // inserts left silent
-  const parents = useMemo(() => mixerParents(song), [song]);
+  const graph = useMemo(() => mixerGraph(song), [song]);
+  const parents = graph.parents;
   const stems = useMemo(() => manifest.stems.map((s) => s.insert), [manifest]);
-  const mixable = useMemo(() => withStems(stems, parents), [stems, parents]);
+  const mixable = useMemo(() => withStems(stems, graph), [stems, graph]);
   const names = useMemo(() => new Map(song.inserts.map((i) => [i.index, i.name])), [song]);
   const [mix, setMix] = useState<Mix>(() => {
     const m = initial.mix ?? NO_MIX;
-    return { solo: m.solo.filter((i) => mixable.has(i)), mute: m.mute.filter((i) => mixable.has(i)) };
+    // (a send's M does nothing: an old link's is let go)
+    return { solo: m.solo.filter((i) => mixable.has(i)), mute: m.mute.filter((i) => mixable.has(i) && !graph.sends.has(i)) };
   });
   // the faders and knobs moved: each stem's gain and pan against how it was rendered (the stems play once one's moved)
   const saved = useMemo(() => song.inserts.map((i) => ({ index: i.index, volume: i.volume, pan: i.pan })), [song]);
@@ -172,12 +174,12 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   trimRef.current = trim;
   useEffect(() => engine.setTrim(trim), [engine, trim]);
   const changed = !isRelease(mix) || desk.size > 0;
-  const soundingSet = useMemo(() => sounding(stems, mix, parents) ?? (trim.size ? new Set(stems) : null), [stems, mix, parents, trim]);
+  const soundingSet = useMemo(() => sounding(stems, mix, graph) ?? (trim.size ? new Set(stems) : null), [stems, mix, graph, trim]);
   const quiet = useMemo(() => {
     if (!soundingSet) return null;
-    const heardThrough = withStems([...soundingSet], parents);
+    const heardThrough = withStems([...soundingSet], graph);
     return new Set([...mixable].filter((i) => !heardThrough.has(i)));
-  }, [soundingSet, mixable, parents]);
+  }, [soundingSet, mixable, graph]);
   const quietRef = useRef(quiet);
   quietRef.current = quiet;
   useEffect(() => engine.setMix(soundingSet), [engine, soundingSet]);
@@ -324,22 +326,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       },
     };
   }, [files, manifest.sampleRate, tx.base]);
-  // the insert opened lights the clips whose sound goes through it (or through an insert under it)
-  const lit = useMemo(() => {
-    if (open == null) return null;
-    const out = new Set<number>();
-    for (const i of song.inserts) {
-      const seen = new Set<number>();
-      for (let n: number | null | undefined = i.index; n != null && !seen.has(n); n = parents.get(n)) {
-        seen.add(n);
-        if (n === open) {
-          out.add(i.index);
-          break;
-        }
-      }
-    }
-    return out;
-  }, [song, parents, open]);
+  // the insert opened lights the clips whose sound goes through it, by any route (a send: what's sent to it)
+  const lit = useMemo(() => (open == null ? null : feeding(graph, open)), [graph, open]);
   const [rowH, setRowH] = useState(keptRows);
   const onRows = useCallback((px: number) => {
     setRowH(px);
@@ -403,7 +391,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       "]": () => {},
       l: toggleLoop,
       s: () => open != null && mixable.has(open) && onMix("solo", open),
-      m: () => open != null && mixable.has(open) && onMix("mute", open),
+      m: () => open != null && mixable.has(open) && !graph.sends.has(open) && onMix("mute", open),
       Escape: () => {
         if (help) return setHelp(false);
         if (!changed) return setOpen(null);
@@ -416,7 +404,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       F9: () => togglePane("mixer"),
       "?": () => setHelp((h) => !h),
     };
-  }, [tl, clock, help, toggle, toggleLoop, open, mixable, onMix, changed, togglePane]);
+  }, [tl, clock, help, toggle, toggleLoop, open, mixable, graph, onMix, changed, togglePane]);
   useTimelineKeys(tl, keys);
 
   // the playhead's place, written into its box (no render), and the address kept with it
@@ -711,11 +699,11 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           </div>
           <div className="desk">
             {open != null ? (
-              <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} hits={hitChannels} onHit={onHit} moved={desk.get(open)} autos={openAutos} />
+              <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} hits={hitChannels} onHit={onHit} moved={desk.get(open)} autos={openAutos} send={graph.sends.has(open)} />
             ) : (
               <p className="insert dim">open an insert (click its strip, or a clip's name in the playlist) to see its chain, what plays into it and its notes.</p>
             )}
-            <Mixer song={song} open={open} onOpen={setOpen} metered={metered} mix={mix} mixable={mixable} quiet={quiet} onMix={onMix} onTouch={onTouch} desk={desk} onDesk={onDesk} />
+            <Mixer song={song} open={open} onOpen={setOpen} metered={metered} mix={mix} mixable={mixable} sends={graph.sends} quiet={quiet} onMix={onMix} onTouch={onTouch} desk={desk} onDesk={onDesk} />
           </div>
         </>
       )}

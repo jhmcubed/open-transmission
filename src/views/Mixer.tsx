@@ -11,6 +11,8 @@ interface Props {
   /** what's soloed and muted, the inserts S and M are for (a stem at or under them), and those silent under it */
   mix?: Mix;
   mixable?: Set<number>;
+  /** the send buses (a reverb's): S plays what's sent to them; they have no M, and their faders move nothing here */
+  sends?: Set<number>;
   quiet?: Set<number> | null;
   onMix?(kind: "solo" | "mute", insert: number): void;
   /** the pointer's come to the mixer, or the keys have: S and M may be next */
@@ -75,7 +77,7 @@ type Link = { kind: "to" | "from"; level: number } | null;
  * knobs move the stems (drag up and down, as FL's; double-click: back where the project saved them): a strip's only
  * when there's a stem at or under it. A gap before a strip is a separator ghillie put there (FL's Group > Separator).
  */
-export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mixable, quiet, onMix, onTouch, desk, onDesk }: Props) {
+export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mixable, sends, quiet, onMix, onTouch, desk, onDesk }: Props) {
   const strips = useMemo(() => [...song.inserts].sort((a, b) => a.index - b.index), [song]);
   const links = useMemo(() => {
     const m = new Map<number, Link>();
@@ -119,7 +121,9 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
           const can = !!onMix && !!mixable?.has(i.index);
           const moved = desk?.get(i.index);
           const volume = moved?.volume ?? i.volume, pan = moved?.pan ?? i.pan;
-          const turn = !!onDesk && !!mixable?.has(i.index); // (a fader with no stem at or under it moves nothing)
+          const send = !!sends?.has(i.index);
+          // (a fader with no stem at or under it moves nothing, nor does a send's: its sound isn't in the stems)
+          const turn = !!onDesk && !!mixable?.has(i.index) && !send;
           const setVolume = (v: number) => onDesk?.(i.index, { volume: Math.round(v * 1000) / 1000 });
           const setPan = (p: number) => onDesk?.(i.index, { pan: Math.round(p / 64) * 64 });
           const pick = () => onOpen(open === i.index ? null : i.index); // (the strip opened, clicked again: closed)
@@ -149,6 +153,9 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
               <span className="sm">
                 {can && (
                   <>
+                    {send ? (
+                      <i className="m none" title={`${i.name} is a send: what it adds isn't in the stems, so muting it changes nothing here`} />
+                    ) : (
                     <button
                       type="button"
                       className={`m${mute ? " on" : ""}`}
@@ -161,7 +168,13 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
                         onMix?.("solo", i.index);
                       }}
                     />
-                    <button type="button" className={`s${solo ? " on" : ""}`} aria-pressed={solo} aria-label={`solo ${i.name}`} title={`solo ${i.name}`} onClick={() => onMix?.("solo", i.index)}>
+                    )}
+                    <button
+                      type="button"
+                      className={`s${solo ? " on" : ""}`}
+                      aria-pressed={solo}
+                      aria-label={`solo ${i.name}`}
+                      title={send ? `solo what's sent to ${i.name}, as it is: what the send adds isn't in the stems` : `solo ${i.name}`} onClick={() => onMix?.("solo", i.index)}>
                       S
                     </button>
                   </>

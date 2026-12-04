@@ -17,12 +17,14 @@ interface Props {
   moved?: { volume: number; pan: number };
   /** what automation clips move on it: what (said), the clips, and `key`, where the page writes its value as it plays */
   autos?: { key: string; what: string; slot?: number; text: string; names: string[] }[];
+  /** a send bus (a reverb's): its sound isn't in the stems (MixerGraph) */
+  send?: boolean;
 }
 
 /** An insert opened: what it is, where it sends, its chain in slot order, what's automated on it (each value written by
  *  the page as the song plays, `data-auto`) and the channels that play into it (a drum channel's hit with them, from
  *  ghillie's drum kit). */
-export const Insert = memo(function Insert({ song, index, notes, onClose, hits, onHit, moved, autos = [] }: Props) {
+export const Insert = memo(function Insert({ song, index, notes, onClose, hits, onHit, moved, autos = [], send = false }: Props) {
   const ins = song.inserts.find((i) => i.index === index);
   if (!ins) return null;
   const names = new Map(song.inserts.map((i) => [i.index, i.name]));
@@ -42,8 +44,14 @@ export const Insert = memo(function Insert({ song, index, notes, onClose, hits, 
         {ins.on ? "on" : "off (muted)"} ✼ effects {ins.fx ? "on" : "off"} ✼ fader {faderPct(moved?.volume ?? ins.volume)} ({faderDb(moved?.volume ?? ins.volume)}
         {moved && moved.volume !== ins.volume ? `, saved at ${faderPct(ins.volume)}` : ""}) ✼ pan {panText(moved?.pan ?? ins.pan)}
         {moved && moved.pan !== ins.pan ? ` (saved: ${panText(ins.pan)})` : ""}
-        {ins.stem ? " ✼ a stem of its own" : " ✼ no stem: nothing plays through it here"}
+        {ins.stem ? " ✼ a stem of its own" : " ✼ no stem of its own"}
       </p>
+      {send && (
+        <p className="facts send-note">
+          a send: what it adds (a reverb, say) isn't in the stems, which play without the buses. so S plays what's sent to it, as it
+          is, and its M and fader change nothing here.
+        </p>
+      )}
       {ins.routes.length > 0 && (
         <p className="facts">
           sends to{" "}

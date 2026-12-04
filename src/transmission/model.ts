@@ -88,16 +88,85 @@ export interface TreeNode {
   also: { to: number; level: number }[];
 }
 
-/** Where each insert hangs in the mixer: the first insert it sends sound to (a send above 0), or null for one that
- *  sends nowhere audible (it stands at the root beside the Master, as the Master does). */
-export function mixerParents(song: Song): Map<number, number | null> {
+/** The mixer as the sound runs through it: every route an insert sends sound on (above 0), the sends among the buses,
+ *  and the one insert each hangs from. */
+export interface MixerGraph {
+  /** each insert's audible routes, loudest first (the Master's: none) */
+  to: Map<number, number[]>;
+  /** the send buses (a reverb's, a parallel chain's): no stem of their own, everything sent to them also reaching the
+   *  Master another way, and more of it sent to them quieter than it goes that other way than louder. The stems are
+   *  rendered without the buses, so what's in a stem reaches the Master the other way: a send carries none of it. */
+  sends: Set<number>;
+  /** where each insert hangs (mixerParents) */
+  parents: Map<number, number | null>;
+}
+
+/** The mixer's routes, its send buses and the tree they make (see MixerGraph). */
+export function mixerGraph(song: Song): MixerGraph {
   const by = new Map(song.inserts.map((i) => [i.index, i]));
-  const parent = new Map<number, number | null>([[0, null]]);
+  const routes = new Map<number, { to: number; level: number }[]>();
   for (const i of song.inserts) {
     if (i.index === 0) continue;
-    const audible = i.routes.find((r) => r.level > 0 && by.has(r.to) && r.to !== i.index);
-    parent.set(i.index, audible ? audible.to : null);
+    const audible = i.routes.filter((r) => r.level > 0 && by.has(r.to) && r.to !== i.index);
+    routes.set(i.index, audible.map((r, k) => ({ ...r, k })).sort((a, b) => b.level - a.level || a.k - b.k));
   }
+  const to = new Map([...routes].map(([i, rs]) => [i, rs.map((r) => r.to)]));
+  // whether `from` reaches the Master (or an insert that sends nowhere) without passing through `avoid`
+  const around = (from: number, avoid: number) => {
+    const seen = new Set<number>([avoid]);
+    const walk = (n: number): boolean => {
+      if (seen.has(n)) return false;
+      seen.add(n);
+      const outs = to.get(n) ?? [];
+      return outs.length === 0 || outs.some(walk);
+    };
+    return walk(from);
+  };
+  const sends = new Set<number>();
+  for (const x of song.inserts) {
+    if (x.index === 0 || x.stem) continue;
+    const into = [...routes].filter(([, rs]) => rs.some((r) => r.to === x.index));
+    if (!into.length || !into.every(([i]) => around(i, x.index))) continue;
+    // (two buses everything goes to both of, a vox bus and its reverb: the reverb's the one sent to more quietly)
+    let quieter = 0, louder = 0; // (sent as loud as it goes elsewhere: neither)
+    for (const [, rs] of into) {
+      const here = rs.find((r) => r.to === x.index)!.level;
+      const elsewhere = Math.max(...rs.filter((r) => r.to !== x.index).map((r) => r.level));
+      if (here < elsewhere) quieter++;
+      else if (here > elsewhere) louder++;
+    }
+    if (quieter > louder) sends.add(x.index);
+  }
+  const parents = new Map<number, number | null>([[0, null]]);
+  for (const [i, rs] of routes) parents.set(i, (rs.find((r) => !sends.has(r.to)) ?? rs[0])?.to ?? null);
+  cutLoops(parents);
+  return { to, sends, parents };
+}
+
+/** The inserts whose sound reaches `x` by any audible route, `x` among them. */
+export function feeding(g: MixerGraph, x: number): Set<number> {
+  const out = new Set<number>();
+  const reaches = new Map<number, boolean>();
+  const walk = (n: number): boolean => {
+    if (n === x) return true;
+    const got = reaches.get(n);
+    if (got != null) return got;
+    reaches.set(n, false); // (a loop, which FL won't make)
+    const r = (g.to.get(n) ?? []).some(walk);
+    reaches.set(n, r);
+    return r;
+  };
+  for (const n of g.parents.keys()) if (walk(n)) out.add(n);
+  return out;
+}
+
+/** Where each insert hangs in the mixer: the loudest route it sends sound on that isn't to a send bus (a reverb's),
+ *  or null for one that sends nowhere audible (it stands at the root beside the Master, as the Master does). */
+export function mixerParents(song: Song): Map<number, number | null> {
+  return mixerGraph(song).parents;
+}
+
+function cutLoops(parent: Map<number, number | null>) {
   // (a loop, which FL won't make, would hang nothing from anything: cut it at the root)
   for (const k of [...parent.keys()]) {
     if (k === 0) continue;
