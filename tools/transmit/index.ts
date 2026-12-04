@@ -1,6 +1,8 @@
 // transmit: a song, made into a transmission (PLAN.md, section 4). Run on Jace's desktop; nothing it reads is committed.
 //
-//   node tools/transmit/index.ts --config <config.json>
+//   node tools/transmit/index.ts --config <config.json> [--song-only]
+//
+// --song-only remakes song.json alone for a transmission already made (resong, below): the reader learned something.
 //
 // config.json (paths come from here and the song record, never from the code):
 //   { "route": "deja-vu", "record": "<ghillie>/tools/release-kit/songs/deja-vu.json",   (title, master; flp too)
@@ -96,6 +98,47 @@ export function resolveConfig(cfg: Config) {
   };
 }
 
+/** Step 1: the project read into the Song, for the stretch named (or the project's saved time selection), renamed. */
+export function songOf(c: { flp: string; bars?: string; rename: Record<string, string> }) {
+  const t0 = performance.now();
+  const bytes = readFileSync(c.flp);
+  const pr = readProject(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  const readMs = performance.now() - t0;
+  let stretch;
+  if (c.bars) {
+    const [a, b] = c.bars.split("-").map(Number);
+    stretch = barsStretch(pr, a, b);
+  } else if (pr.selection) {
+    const bt = barTicks(pr);
+    stretch = barsStretch(pr, Math.floor(pr.selection[0] / bt) + 1, Math.ceil(pr.selection[1] / bt));
+  } else throw new Stop("the project saves no time selection: name the bars");
+  const named = toSong(pr, stretch);
+  const song: Song = renamed(named, c.rename);
+  return { pr, stretch, named, song, readMs };
+}
+
+/** song.json alone, made again from the project for a transmission already made (the reader learned something new:
+ *  automation, separators): the stems, segments and the rest stay as they are. It stops unless the song still has a
+ *  stem for exactly the inserts the transmission's manifest has, and runs the same privacy check as transmit. */
+export function resong(cfg: Config, log: (s: string) => void = console.log): Song {
+  const c = resolveConfig(cfg);
+  const manPath = join(c.out, "manifest.json");
+  if (!existsSync(manPath)) throw new Stop(`no transmission in ${c.out} to remake the song of: run transmit first`);
+  const man: Manifest = JSON.parse(readFileSync(manPath, "utf8"));
+  const { pr, song } = songOf(c);
+  const ours = song.inserts.filter((i) => i.stem).map((i) => i.index).join(), theirs = man.stems.map((s) => s.insert).sort((a, b) => a - b).join();
+  if (ours !== theirs) throw new Stop(`the project's stems (inserts ${ours}) aren't the transmission's (${theirs}): run transmit in full`);
+  const text = JSON.stringify(song);
+  const problems = privacyProblems(text, privateStrings(c, pr));
+  if (problems.length) throw new Stop(`the privacy check failed:\n  ${problems.join("\n  ")}`);
+  const tmpFile = join(c.out, "song.json.making");
+  writeFileSync(tmpFile, text);
+  renameSync(tmpFile, join(c.out, "song.json"));
+  const auto = song.channels.filter((ch) => ch.auto).length;
+  log(`song.json ${(text.length / 1024).toFixed(0)} KB remade in ${c.out}: ${song.clips.length} clips, ${auto} automation clips with their curves, the privacy check clean`);
+  return song;
+}
+
 /** A few at a time, in the list's order. */
 async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
@@ -157,20 +200,7 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
   const tmp = mkdtempSync(join(tmpdir(), "transmit-"));
   try {
     // 1. the Song
-    const t0 = performance.now();
-    const bytes = readFileSync(c.flp);
-    const pr = readProject(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-    const readMs = performance.now() - t0;
-    let stretch;
-    if (c.bars) {
-      const [a, b] = c.bars.split("-").map(Number);
-      stretch = barsStretch(pr, a, b);
-    } else if (pr.selection) {
-      const bt = barTicks(pr);
-      stretch = barsStretch(pr, Math.floor(pr.selection[0] / bt) + 1, Math.ceil(pr.selection[1] / bt));
-    } else throw new Stop("the project saves no time selection: name the bars");
-    const named = toSong(pr, stretch);
-    const song: Song = renamed(named, c.rename);
+    const { pr, stretch, named, song, readMs } = songOf(c);
     const stemInserts = song.inserts.filter((i) => i.stem).map((i) => i.index);
     log(`1. ${basename(c.flp)} (FL ${song.fl}, read in ${readMs.toFixed(0)} ms): ${song.tempo} BPM, bars ${stretch.firstBar}-${stretch.lastBar} ` +
       `(${stretch.seconds.toFixed(2)} s), ${song.clips.length} clips, ${song.channels.length} channels, ${song.inserts.length} inserts, ${stemInserts.length} with stems`);
@@ -348,10 +378,11 @@ export async function drumHits(
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("tools/transmit/index.ts")) {
   const i = process.argv.indexOf("--config");
   if (i < 0) {
-    console.error("node tools/transmit/index.ts --config <config.json>");
+    console.error("node tools/transmit/index.ts --config <config.json> [--song-only]");
     process.exit(2);
   }
-  transmit(JSON.parse(readFileSync(process.argv[i + 1], "utf8"))).catch((e) => {
+  const cfg = JSON.parse(readFileSync(process.argv[i + 1], "utf8"));
+  (process.argv.includes("--song-only") ? Promise.resolve().then(() => resong(cfg)) : transmit(cfg)).catch((e) => {
     console.error(e instanceof Stop ? `transmit stopped: ${e.message}` : e);
     process.exit(1);
   });

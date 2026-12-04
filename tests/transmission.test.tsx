@@ -341,7 +341,7 @@ describe("playing", () => {
     expect(player.mixes.at(-1)).toBeNull(); // the release again
   });
 
-  it("shows and hides FL's windows with F5, F7 and F9 (and the scopes), and keeps them so", async () => {
+  it("shows and hides FL's windows with F5, F6, F7 and F9 (and the scopes), and keeps them so", async () => {
     const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
     const clock = clockOf(tx.song);
     try {
@@ -352,6 +352,10 @@ describe("playing", () => {
       expect(document.querySelector(".mixer")).toBeNull();
       fireEvent.keyDown(window, { key: "F7" });
       expect(document.querySelector(".roll")).toBeNull();
+      expect(screen.getByRole("region", { name: "the channel rack" })).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: "F6" });
+      expect(screen.queryByRole("region", { name: "the channel rack" })).toBeNull();
+      expect(screen.getByRole("button", { name: "channel rack" })).toHaveAttribute("aria-pressed", "false");
       fireEvent.click(screen.getByRole("button", { name: "mixer" }));
       expect(document.querySelector(".mixer")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "piano roll" })).toHaveAttribute("aria-pressed", "false");
@@ -364,10 +368,40 @@ describe("playing", () => {
       view.unmount();
       render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "?i=2")} player={new FakePlayer()} />);
       expect(document.querySelector(".roll")).toBeNull();
+      expect(document.querySelector(".rack")).toBeNull();
       expect(document.querySelector(".mixer")).toBeInTheDocument();
     } finally {
       localStorage.clear();
     }
+  });
+
+  it("lists the channels in the channel rack, a click opening the insert one plays into (again: closing it)", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    const clock = clockOf(tx.song);
+    render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} player={new FakePlayer()} />);
+    const rack = screen.getByRole("region", { name: "the channel rack" });
+    expect(within(rack).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["2kick", "3snare", "4bass"]);
+    fireEvent.click(within(rack).getByRole("button", { name: /^bass/ }));
+    expect(screen.getByRole("region", { name: "insert 4: bass" })).toBeInTheDocument();
+    expect(within(rack).getByRole("button", { name: /^bass/ })).toHaveAttribute("aria-pressed", "true");
+    expect(rack.querySelectorAll("li.faint")).toHaveLength(2);
+    fireEvent.click(within(rack).getByRole("button", { name: /^bass/ }));
+    expect(screen.queryByRole("region", { name: "insert 4: bass" })).toBeNull();
+  });
+
+  it("moves what the automation clips move as the song plays: the fader, the values on the insert's panel", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    const clock = clockOf(tx.song);
+    // bar 3, beat 3: the bass level clip halfway down its first bar, 0.8 to 0.4 (FL's fader: 100% to 50%)
+    render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "?t=3.3&i=4")} player={new FakePlayer()} />);
+    const ins = screen.getByRole("region", { name: "insert 4: bass" });
+    const auto = within(ins).getByRole("list", { name: "what the automation clips move" });
+    expect(within(auto).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "slot 1 (Fruity Parametric EQ 2), parameter 3 21% ✼ filter", // ten beats into its bent climb from 20% to 90%
+      "the fader 75% (−7.1 dB) ✼ bass level",
+    ]);
+    const cap = document.querySelector<HTMLElement>('.mixer li[data-index="4"] .fader > i')!;
+    expect(parseFloat(cap.style.bottom)).toBeCloseTo((0.75 / 1.25) * 100, 3);
   });
 
   it("plays a drum channel's hit from the insert it plays into, and offers none where there isn't one", async () => {

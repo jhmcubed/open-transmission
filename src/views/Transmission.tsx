@@ -6,22 +6,26 @@ import type { Lane } from "@jhmcubed/timeline/lanes";
 import { barsBeats, clockOf, counter, grid, mixerParents, notesOf, readout, rgb } from "../transmission/model";
 import { readPeaks, type Peaks, type Transmission as Tx } from "../transmission/load";
 import { Engine, type EngineState, type Heard, type Player } from "../audio/engine";
-import { isRelease, NO_MIX, setDesk as deskWith, sounding, toggle as toggleMix, trims, withStems, type Desk, type Mix } from "../audio/mix";
+import { FADER_TOP, isRelease, NO_MIX, PAN_FULL, setDesk as deskWith, sounding, toggle as toggleMix, trims, withStems, type Desk, type Mix } from "../audio/mix";
 import { drive, type Driver } from "../audio/drive";
 import { loadMeters, type Meters } from "../audio/meters";
 import type { Place } from "../url";
-import { clipAt, pianoRollLane, placedClips, trackLanes, type PeaksSource } from "./lanes";
+import { clipAt, NAMED, pianoRollLane, placedClips, trackLanes, type PeaksSource } from "./lanes";
 import { Mixer } from "./Mixer";
 import { Insert } from "./Insert";
 import { Overview } from "./Overview";
 import { Scopes } from "./Scopes";
+import { Rack } from "./Rack";
 import { useFlMouse, useTipInside } from "./playlist";
+import { RowHeight, ROW_DEFAULT, ROW_MAX, ROW_MIN } from "./RowHeight";
+import { asTarget, autoLanes, laneValue, targetText, valueText } from "./automation";
 
 const VOLUME = "open-transmission.volume"; // the listener's volume, kept between visits (dB against the release)
 const DESK = "open-transmission.mixer"; // the mixer's height, as dragged, kept between visits (px)
 const DESK_MIN = 150;
-const PANES = "open-transmission.panes"; // the windows hidden (F5, F7, F9), kept between visits
-type Pane = "playlist" | "roll" | "mixer" | "scopes";
+const PANES = "open-transmission.panes"; // the windows hidden (F5, F6, F7, F9), kept between visits
+const ROWS = "open-transmission.rows"; // the playlist's track height (FL's handle), kept between visits (px)
+type Pane = "playlist" | "rack" | "roll" | "mixer" | "scopes";
 const CLIP_HEAD = 14; // px: a clip's name strip, where a click opens its insert (lanes.ts draws it 12 px under a 1 px edge)
 const STEMS_ARE = "each insert as it leaves its own fader, without the buses, the pre-master and the master chain; a limiter here keeps their sum from clipping";
 
@@ -35,13 +39,24 @@ function keptDesk(): number | null {
   }
 }
 
-/** The windows hidden at the last visit (a first visit on a phone: the scopes, to spare its battery). */
+/** The playlist's track height kept from the last visit (px), or the default. */
+function keptRows(): number {
+  try {
+    const v = Number(localStorage.getItem(ROWS));
+    return v >= ROW_MIN && v <= ROW_MAX ? Math.round(v) : ROW_DEFAULT;
+  } catch {
+    return ROW_DEFAULT;
+  }
+}
+
+/** The windows hidden at the last visit (a first visit on a phone: the scopes, to spare its battery, and the channel
+ *  rack, to keep the page short). */
 function keptPanes(): Set<Pane> {
   try {
     const kept = localStorage.getItem(PANES);
-    if (kept == null) return new Set(typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches ? ["scopes"] : []);
+    if (kept == null) return new Set(typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches ? ["scopes", "rack"] : []);
     const v = JSON.parse(kept);
-    return new Set((Array.isArray(v) ? v : []).filter((p): p is Pane => ["playlist", "roll", "mixer", "scopes"].includes(p)));
+    return new Set((Array.isArray(v) ? v : []).filter((p): p is Pane => ["playlist", "rack", "roll", "mixer", "scopes"].includes(p)));
   } catch {
     return new Set();
   }
@@ -73,7 +88,9 @@ const KEYS: [string, string][] = [
   ["double-click a clip", "loop its bars (again: stop looping)"],
   ["the mixer", "click a strip to open it (again, or ×: close it); the round switch mutes (ctrl- or right-click: solo); drag its title to resize"],
   ["a fader, a knob", "drag up and down (ctrl: fine); double-click: back where it was saved"],
-  ["F5 F7 F9", "show or hide the playlist, the piano roll, the mixer"],
+  ["F5 F6 F7 F9", "show or hide the playlist, the channel rack, the piano roll, the mixer"],
+  ["the track height", "the handle at the playlist's top right: drag it up and down (double-click: back to the default)"],
+  ["the channel rack", "the bar playing, channel by channel; click a channel: its insert"],
   ["l", "loop the selection, in whole bars (again: stop looping)"],
   ["s m", "solo, mute the insert opened (the stems play while anything is)"],
   ["Esc", "back to the release (faders too); again: close the insert"],
@@ -320,7 +337,16 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     }
     return out;
   }, [song, parents, open]);
-  const lanes = useMemo(() => trackLanes(song, clock, peaks, lit), [song, clock, peaks, peaksDrawn, lit]);
+  const [rowH, setRowH] = useState(keptRows);
+  const onRows = useCallback((px: number) => {
+    setRowH(px);
+    try {
+      localStorage.setItem(ROWS, String(px));
+    } catch {
+      // (storage refused: it lasts this visit)
+    }
+  }, []);
+  const lanes = useMemo(() => trackLanes(song, clock, peaks, lit, rowH), [song, clock, peaks, peaksDrawn, lit, rowH]);
   const clipsOn = useMemo(() => placedClips(song), [song]);
 
   const roll = useMemo<Lane[]>(() => {
@@ -341,7 +367,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   const title = useCallback((t: number) => readout(clock, t), [clock]);
   const gridOf = useCallback((raw: number) => grid(clock, raw), [clock]);
 
-  // FL's windows: F5 the playlist, F7 the piano roll, F9 the mixer, each shown or hidden (and kept so)
+  // FL's windows: F5 the playlist, F6 the channel rack, F7 the piano roll, F9 the mixer, each shown or hidden (and kept so)
   const [hidden, setHidden] = useState<Set<Pane>>(keptPanes);
   const togglePane = useCallback((p: Pane) => {
     setHidden((h) => {
@@ -382,6 +408,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         setDesk(new Map());
       },
       F5: () => togglePane("playlist"),
+      F6: () => togglePane("rack"),
       F7: () => togglePane("roll"),
       F9: () => togglePane("mixer"),
       "?": () => setHelp((h) => !h),
@@ -399,6 +426,44 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   mixRef.current = mix;
   const deskRef = useRef(desk);
   deskRef.current = desk;
+  // the automation: what ghillie's automation clips move (a fader, a knob, a slot's mix, a send), moved as the song
+  // plays, written straight into the page as the meters are. Only to look at: the stems were rendered with it. A
+  // fader or knob the listener has moved stays where they put it.
+  const autos = useMemo(() => autoLanes(song), [song]);
+  const openAutos = useMemo(
+    () => autos.filter((l) => l.target.insert === open).map((l) => ({ key: l.key, what: l.target.what, slot: l.target.slot, text: targetText(l.target, song), names: l.names })),
+    [autos, open, song],
+  );
+  const mixerShown = !hidden.has("mixer");
+  useEffect(() => {
+    if (!autos.length || !mixerShown) return;
+    const byIndex = new Map(song.inserts.map((i) => [i.index, i]));
+    const caps = autos.flatMap((l) => {
+      const { what, insert } = l.target;
+      if (what !== "volume" && what !== "pan") return [];
+      const el = document.querySelector<HTMLElement>(`.mixer li[data-index="${insert}"] .${what === "volume" ? "fader" : "pan"} > i`);
+      return el ? [{ l, el, what, insert, saved: what === "volume" ? byIndex.get(insert)!.volume : byIndex.get(insert)!.pan }] : [];
+    });
+    const texts = autos.flatMap((l) => [...document.querySelectorAll<HTMLElement>(`[data-auto="${l.key}"]`)].map((el) => ({ l, el, last: "" })));
+    if (!caps.length && !texts.length) return;
+    const write = () => {
+      const t = tl.get().t;
+      for (const c of caps) {
+        const moved = deskRef.current.get(c.insert);
+        if (moved && moved[c.what] !== c.saved) continue; // (the listener's)
+        const v = laneValue(c.l, t, song.ppq), x = v === null ? c.saved : asTarget(c.what, v);
+        if (c.what === "volume") c.el.style.bottom = `${Math.max(0, Math.min(1, x / FADER_TOP)) * 100}%`;
+        else c.el.style.transform = `rotate(${Math.max(-1, Math.min(1, x / PAN_FULL)) * 135}deg)`;
+      }
+      for (const x of texts) {
+        const v = laneValue(x.l, t, song.ppq), s = v === null ? "as saved" : valueText(x.l.target.what, v);
+        if (s !== x.last) x.el.textContent = x.last = s;
+      }
+    };
+    write();
+    return tl.subscribe(write);
+  }, [autos, tl, song, open, desk, mixerShown]);
+
   // (only what was moved goes in the address: a fader set back, with its knob still turned, is left out)
   const shareable = useCallback(
     (d: Desk): Desk =>
@@ -445,7 +510,8 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         const track = Number(/^track-(\d+)$/.exec(el.dataset.lane ?? "")?.[1] ?? NaN);
         const { from, to } = tl.get();
         const c = clipAt(clipsOn.get(track), from + ((e.clientX - r.left) / Math.max(1, r.width)) * (to - from));
-        return c ? { clip: c, head: e.clientY - r.top <= CLIP_HEAD } : null;
+        // (rows too short for names: the whole clip is its name strip)
+        return c ? { clip: c, head: e.clientY - r.top <= (r.height >= NAMED ? CLIP_HEAD : r.height) } : null;
       }
       return null;
     },
@@ -551,7 +617,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           </label>
           <span className="dim">✼</span>
           <span className="panes" role="group" aria-label="FL's windows">
-            {([["playlist", "playlist", " (F5)"], ["roll", "piano roll", " (F7)"], ["mixer", "mixer", " (F9)"], ["scopes", "scopes", ": the vectorscope, spectrogram and oscilloscope"]] as const).map(([p, name, more]) => (
+            {([["playlist", "playlist", " (F5)"], ["rack", "channel rack", " (F6)"], ["roll", "piano roll", " (F7)"], ["mixer", "mixer", " (F9)"], ["scopes", "scopes", ": the vectorscope, spectrogram and oscilloscope"]] as const).map(([p, name, more]) => (
               <button key={p} type="button" aria-pressed={!hidden.has(p)} title={`${hidden.has(p) ? "show" : "hide"} the ${name}${more}`} onClick={() => togglePane(p)}>
                 {name}
               </button>
@@ -600,6 +666,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
             <span className="dim">
               ✼ {song.arrangement ?? "the arrangement"} ✼ {song.tracks.length} tracks<span className="hint"> ✼ click a clip's name: its insert ✼ double-click a clip: loop it</span>
             </span>
+            <RowHeight value={rowH} onChange={onRows} />
           </div>
           <section className="arrangement" aria-label="the arrangement" ref={arrangement} onPointerDown={onClipDown} onClick={onClipClick} onDoubleClick={onClipDouble}>
             <Overview tl={tl} />
@@ -607,6 +674,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           </section>
         </>
       )}
+      {!hidden.has("rack") && <Rack song={song} tl={tl} clock={clock} open={open} onOpen={setOpen} />}
       {roll.length > 0 && !hidden.has("roll") && (
         <>
           <div className="pane-bar">
@@ -640,7 +708,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           </div>
           <div className="desk">
             {open != null ? (
-              <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} hits={hitChannels} onHit={onHit} moved={desk.get(open)} />
+              <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} hits={hitChannels} onHit={onHit} moved={desk.get(open)} autos={openAutos} />
             ) : (
               <p className="insert dim">open an insert (click its strip, or a clip's name in the playlist) to see its chain, what plays into it and its notes.</p>
             )}

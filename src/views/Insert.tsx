@@ -15,15 +15,19 @@ interface Props {
   onHit?(channel: number): void;
   /** its fader and knob, if the listener has moved them */
   moved?: { volume: number; pan: number };
+  /** what automation clips move on it: what (said), the clips, and `key`, where the page writes its value as it plays */
+  autos?: { key: string; what: string; slot?: number; text: string; names: string[] }[];
 }
 
-/** An insert opened: what it is, where it sends, its chain in slot order and the channels that play into it (a drum
- *  channel's hit with them, from ghillie's drum kit). */
-export const Insert = memo(function Insert({ song, index, notes, onClose, hits, onHit, moved }: Props) {
+/** An insert opened: what it is, where it sends, its chain in slot order, what's automated on it (each value written by
+ *  the page as the song plays, `data-auto`) and the channels that play into it (a drum channel's hit with them, from
+ *  ghillie's drum kit). */
+export const Insert = memo(function Insert({ song, index, notes, onClose, hits, onHit, moved, autos = [] }: Props) {
   const ins = song.inserts.find((i) => i.index === index);
   if (!ins) return null;
   const names = new Map(song.inserts.map((i) => [i.index, i.name]));
   const chans = song.channels.filter((c) => ins.channels.includes(c.index));
+  const mixAuto = new Map(autos.filter((a) => a.what === "mix" && a.slot !== undefined).map((a) => [a.slot!, a.key]));
   return (
     <section className="insert" aria-label={`insert ${ins.index}: ${ins.name}`}>
       <header style={{ borderColor: rgb(ins.color) ?? undefined }}>
@@ -61,7 +65,14 @@ export const Insert = memo(function Insert({ song, index, notes, onClose, hits, 
               <span className="n">{k + 1}</span> {s.plugin}
               {s.vendor && <span className="dim"> ✼ {s.vendor}</span>}
               {!s.on && <span className="dim"> ✼ off</span>}
-              {s.mix < 1 && <span className="dim"> ✼ mix {Math.round(s.mix * 100)}%</span>}
+              {mixAuto.get(k) ? (
+                <span className="dim">
+                  {" "}
+                  ✼ mix <span className="auto-v" data-auto={mixAuto.get(k)} />
+                </span>
+              ) : (
+                s.mix < 1 && <span className="dim"> ✼ mix {Math.round(s.mix * 100)}%</span>
+              )}
             </li>
           ) : (
             <li key={k} className="empty" aria-hidden="true">
@@ -71,6 +82,18 @@ export const Insert = memo(function Insert({ song, index, notes, onClose, hits, 
         })}
       </ol>
       {!ins.slots.length && <p className="dim">no effects</p>}
+      {autos.length > 0 && (
+        <>
+          <h3>automated</h3>
+          <ul className="autos" aria-label="what the automation clips move">
+            {autos.map((a) => (
+              <li key={a.key}>
+                {a.text} <span className="auto-v" data-auto={a.key} /> <span className="dim">✼ {a.names.join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h3>what plays into it</h3>
       {chans.length ? (
         <ul className="chans">

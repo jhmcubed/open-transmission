@@ -2,8 +2,8 @@
 // the clips touching it, the patterns and channels they play, and the mixer's inserts the sound passes through. Which
 // inserts carry sound is worked out as ghillie's bounce.py works it out for the stems FL renders (stem_inserts), so
 // transmit can hold the two against each other. Nothing private goes in: no sample paths, no plugin states, no paths.
-import { CHANNEL_TYPES, UNITY, activeSlots, barTicks, itemMuted, paths, seconds, type Arrangement, type Channel, type Item, type Project } from "./project.ts";
-import type { ChannelKind, Song, SongChannel, SongInsert, Stretch } from "../transmission/types.ts";
+import { CHANNEL_TYPES, INS_SEPARATOR, MP_PAN, MP_PLUGIN, MP_SEND, MP_SLOT_MIX, MP_TRACK, MP_VOL, UNITY, activeSlots, barTicks, itemMuted, paths, seconds, type Arrangement, type AutoLink, type Channel, type Item, type Project } from "./project.ts";
+import type { ChannelKind, Song, SongAutoTarget, SongChannel, SongInsert, Stretch } from "../transmission/types.ts";
 
 export const READER = "src/flp 1";
 
@@ -81,6 +81,34 @@ export function barsStretch(pr: Project, first: number, last: number): Stretch {
 const kindOf = (c: Channel): ChannelKind =>
   c.type !== null && CHANNEL_TYPES[c.type] ? (CHANNEL_TYPES[c.type] as ChannelKind) : "other";
 
+/** What an automation link moves, as the page reads it (null: not on one of the mixer's inserts). */
+export function autoTarget(l: AutoLink): SongAutoTarget | null {
+  if (l.insert === null) return null;
+  const insert = l.insert;
+  if (l.type === MP_TRACK) {
+    if (l.pid === MP_VOL) return { insert, what: "volume" };
+    if (l.pid === MP_PAN) return { insert, what: "pan" };
+    if (l.pid === MP_SLOT_MIX) return { insert, what: "mix", slot: l.slot };
+    return { insert, what: "other", param: l.pid };
+  }
+  if (l.type === MP_SEND) return { insert, what: "send", to: l.pid };
+  if (l.type === MP_PLUGIN) return { insert, what: "param", slot: l.slot, param: l.pid };
+  return { insert, what: "other", param: l.pid };
+}
+
+const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
+
+/** Whether FL draws a separator before insert k, as the page shows the mixer: on it, or on an insert between it and
+ *  the one shown before it (left out: nothing plays through it), so a section's gap stays where ghillie put it. */
+function separated(pr: Project, kept: number[], k: number): boolean {
+  const before = kept[kept.indexOf(k) - 1] ?? -1;
+  for (let j = before + 1; j <= k; j++) {
+    const f = pr.ins.get(j)?.flags;
+    if (f != null && f & INS_SEPARATOR) return true;
+  }
+  return false;
+}
+
 const touches = (it: Item, s: Stretch) => it.pos < s.end && it.pos + it.length > s.start;
 
 export function toSong(pr: Project, stretch: Stretch): Song {
@@ -98,6 +126,10 @@ export function toSong(pr: Project, stretch: Stretch): Song {
       vendor: c.vst ? c.vstVendor : null, insert: insertOf(pr, c.index), color: c.color, on: c.enabled,
     };
     if (c.type === 3) ch.layer = c.children;
+    if (c.type === 5 && c.points?.length) {
+      const targets = pr.links.filter((l) => l.channel === c.index).map(autoTarget).filter((x) => x !== null);
+      ch.auto = { points: c.points.flatMap((p) => [r4(p.beat), r4(p.value), r4(p.tension)]), targets };
+    }
     return ch;
   });
 
@@ -109,7 +141,8 @@ export function toSong(pr: Project, stretch: Stretch): Song {
     keep.add(c.insert);
     for (const p of paths(pr, c.insert)) p.forEach((k) => keep.add(k));
   }
-  const inserts: SongInsert[] = [...keep].sort((a, b) => a - b).map((k) => {
+  const kept = [...keep].sort((a, b) => a - b);
+  const inserts: SongInsert[] = kept.map((k) => {
     const i = pr.ins.get(k)!;
     return {
       index: k, name: i.label, color: i.color, on: i.enabled, fx: i.fxOn, volume: i.volume / UNITY, pan: i.pan,
@@ -117,6 +150,7 @@ export function toSong(pr: Project, stretch: Stretch): Song {
       routes: i.routes.filter((d) => pr.ins.has(d)).map((d) => ({ to: d, level: (i.routeLevels.get(d) ?? UNITY) / UNITY })),
       stem: stems.has(k),
       channels: channels.filter((c) => c.insert === k && c.kind !== "automation").map((c) => c.index),
+      ...(separated(pr, kept, k) ? { separator: true } : {}),
     };
   });
 
@@ -127,7 +161,9 @@ export function toSong(pr: Project, stretch: Stretch): Song {
     tracks: arr.tracks.slice(0, lastTrack + 1).map((t) => ({ index: t.index, name: t.name, color: t.color, on: t.on })),
     clips: clips.map((it) => ({
       track: it.track, pos: it.pos, length: it.length, muted: itemMuted(arr, it),
-      ...(it.pattern !== undefined ? { pattern: it.pattern, start: it.start, end: it.end } : { channel: it.channel }),
+      ...(it.pattern !== undefined
+        ? { pattern: it.pattern, start: it.start, end: it.end }
+        : { channel: it.channel, ...(it.offset && pr.chan.get(it.channel!)?.type === 5 ? { offset: Math.round(it.offset * pr.ppq) } : {}) }),
     })),
     patterns: patterns.map((p) => ({
       id: p.id, name: p.name, color: p.color,

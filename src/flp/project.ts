@@ -2,7 +2,7 @@
 // mixer. A port of ghillie's flp.py (its Project), which reads all of Jace's projects, plus what flp.py doesn't read:
 // the names and colours of playlist tracks, channels, patterns and inserts. Read-only: nothing here writes a project.
 import {
-  E_ARR_CURRENT, E_ARR_NAME, E_ARR_NEW, E_CH_COLOR, E_CH_ENABLED, E_CH_INSERT, E_CH_INSERT_W, E_CH_LEVELS, E_CH_NAME,
+  E_ARR_CURRENT, E_ARR_NAME, E_ARR_NEW, E_AUTO_LINK, E_AUTO_POINTS, E_CH_COLOR, E_CH_ENABLED, E_CH_INSERT, E_CH_INSERT_W, E_CH_LEVELS, E_CH_NAME,
   E_CH_NEW, E_CH_TYPE, E_INS_COLOR, E_INS_FLAGS, E_INS_NAME, E_INS_OUTPUT, E_INS_ROUTING, E_LAYER_CHILD, E_LOOP_ACTIVE,
   E_LOOP_RANGE, E_MIXER_PARAMS, E_PAT_COLOR, E_PAT_NAME, E_PAT_NEW, E_PAT_NOTES, E_PLAYLIST, E_PLUG_DATA,
   E_PLUG_INTERNAL, E_PLUG_NAME, E_SAMPLE_PATH, E_SLOT_INDEX, E_TEMPO, E_TEMPO_COARSE, E_TEMPO_FINE, E_TIMESIG_BEAT,
@@ -14,6 +14,7 @@ export const CHANNEL_TYPES: Record<number, string> = { 0: "sampler", 2: "plugin"
 // insert flags (PyFLP's InsertFlags)
 export const INS_FX_ON = 4; // the insert's "enable effects" switch
 export const INS_ENABLED = 8; // the insert's on/off (mute) switch
+export const INS_SEPARATOR = 1 << 10; // a separator drawn before the insert (FL's Insert > Group > Separator)
 // mixer param ids (PyFLP's MixerParamsEvent)
 export const MP_SLOT_ON = 0;
 export const MP_SLOT_MIX = 1;
@@ -23,6 +24,9 @@ export const MP_PAN = 193;
 export const UNITY = 12800; // 100% volume or send level
 export const MP_TRACK = 0x1f; // a mixer-param record's type byte (its 6th) for a mixer track's own parameters
 export const MP_SEND = 0x20; // FL 2026's type byte for a send level: param byte = destination insert, track = source
+export const MP_PLUGIN = 0x80; // an automation link's type byte for a parameter of the plugin in an effect slot
+export const AUTO_POINT = 24; // bytes per automation point
+export const AUTO_HEAD = 21; // bytes before an automation channel's points (the count is its last four)
 
 export const NOTE_SIZE = 24;
 export const NOTE_MUTED = 32; // in a note's colour byte: the note is muted in the piano roll (plays nothing)
@@ -48,6 +52,26 @@ export interface Channel {
   levels: { pan: number; vol: number } | null;
   color: Rgb | null;
   label: string;
+  points?: AutoPoint[]; // an automation clip's
+}
+
+/** A point of an automation clip: where (in beats from the clip's start), its value (0-1) and the bend of the curve
+ *  from the point before (-1 to 1). */
+export interface AutoPoint {
+  beat: number;
+  value: number;
+  tension: number;
+}
+
+/** What an automation clip moves (event 227): the four id bytes of a mixer-param record. type MP_TRACK: an insert's
+ *  own parameter (pid MP_VOL, MP_PAN, MP_SLOT_MIX of `slot`, ...); MP_SEND: the send to insert pid; MP_PLUGIN: the
+ *  plugin in `slot`'s parameter pid. `insert` is null where its track isn't a mixer insert's. */
+export interface AutoLink {
+  channel: number;
+  type: number;
+  pid: number;
+  insert: number | null;
+  slot: number;
 }
 
 export interface Note {
@@ -83,6 +107,7 @@ export interface Item {
   start?: number;
   end?: number;
   channel?: number; // an audio or automation clip
+  offset?: number; // an audio or automation clip trimmed on the left (automation: beats into its points)
 }
 
 export interface Track {
@@ -144,12 +169,15 @@ export interface Project {
   song: Arrangement | null;
   inserts: Insert[];
   ins: Map<number, Insert>;
+  links: AutoLink[];
   events: FlpEvent[];
 }
 
 const u16 = (d: Uint8Array, at: number) => d[at] | (d[at + 1] << 8);
 const u32 = (d: Uint8Array, at: number) => (d[at] | (d[at + 1] << 8) | (d[at + 2] << 16) | (d[at + 3] << 24)) >>> 0;
 const i32 = (d: Uint8Array, at: number) => d[at] | (d[at + 1] << 8) | (d[at + 2] << 16) | (d[at + 3] << 24);
+const f32 = (d: Uint8Array, at: number) => new DataView(d.buffer, d.byteOffset + at, 4).getFloat32(0, true);
+const f64 = (d: Uint8Array, at: number) => new DataView(d.buffer, d.byteOffset + at, 8).getFloat64(0, true);
 const rgb = (d: Uint8Array, at = 0): Rgb | null => (d.length >= at + 3 ? [d[at], d[at + 1], d[at + 2]] : null);
 
 export function readProject(bytes: Uint8Array): Project {
@@ -185,10 +213,11 @@ export function readProject(bytes: Uint8Array): Project {
   const arrangements = readArrangements(ev, version);
   const song = arrangements.find((a) => a.id === current && a.items.length) ?? arrangements.find((a) => a.items.length) ?? null;
   const inserts = readMixer(ev, firstInsert);
+  const links = readLinks(ev, inserts.length);
   return {
     ppq: f.ppq, version, tempo, timesig, loopActive, selection, current, channels,
     chan: new Map(channels.map((c) => [c.index, c])), patterns, arrangements, song, inserts,
-    ins: new Map(inserts.map((i) => [i.index, i])), events: ev,
+    ins: new Map(inserts.map((i) => [i.index, i])), links, events: ev,
   };
 }
 
@@ -224,6 +253,7 @@ function readChannels(ev: FlpEvent[], end: number): Channel[] {
       cur.vstVendor = w.vendor ?? null;
     } else if (id === E_LAYER_CHILD) cur.children.push(ival(d) ?? 0);
     else if (id === E_CH_LEVELS && d.length >= 8) cur.levels = { pan: i32(d, 0), vol: u32(d, 4) };
+    else if (id === E_AUTO_POINTS) cur.points = autoPoints(d);
   }
   for (const c of chans) {
     c.typeName = c.type === null ? "None" : (CHANNEL_TYPES[c.type] ?? String(c.type));
@@ -339,7 +369,12 @@ export function playlistItems(d: Uint8Array, size: number | null): Item[] {
       it.pattern = idx - base;
       it.start = so >= 0 && so < 2 ** 28 ? so : 0;
       it.end = eo >= 0 && eo < 2 ** 28 ? eo : it.start + length;
-    } else it.channel = idx;
+    } else {
+      it.channel = idx;
+      // trimmed on the left: an automation clip starts this many beats into its points (a float; -1: from the start)
+      const so = f32(d, k + 24);
+      if (so > 0 && so < 2 ** 20) it.offset = so;
+    }
     out.push(it);
   }
   return out;
@@ -419,8 +454,7 @@ export interface MixerRecord {
  *  tests' own) read the low 7 bits. */
 export function mixerRecords(d: Uint8Array): MixerRecord[] {
   const n = d.length - 11;
-  let base: number | null = null;
-  for (let k = 0; k < n; k += 12) if (d[k + 5] === MP_TRACK) base = Math.min(base ?? Infinity, u16(d, k + 6) >> 6);
+  const base = mixerBase(d);
   const out: MixerRecord[] = [];
   for (let k = 0; k < n; k += 12) {
     let pid = d[k + 4];
@@ -433,6 +467,46 @@ export function mixerRecords(d: Uint8Array): MixerRecord[] {
       pid = MP_ROUTE + pid;
     } else insert = null;
     out.push({ offset: k, pid, insert, slot: cd & 0x3f, value: i32(d, k + 8) });
+  }
+  return out;
+}
+
+/** Where the mixer's tracks start in event 225's records and 227's links (128 up to FL 24, 448 in FL 2026): the lowest
+ *  track a mixer-track record names, the Master's. null when no record says. */
+export function mixerBase(d: Uint8Array): number | null {
+  let base: number | null = null;
+  for (let k = 0; k + 12 <= d.length; k += 12) if (d[k + 5] === MP_TRACK) base = Math.min(base ?? Infinity, u16(d, k + 6) >> 6);
+  return base;
+}
+
+/** An automation channel's points (event 234): each stores how far it is from the one before, in beats. */
+export function autoPoints(d: Uint8Array): AutoPoint[] {
+  if (d.length < AUTO_HEAD) return [];
+  const n = u32(d, AUTO_HEAD - 4), out: AutoPoint[] = [];
+  let beat = 0;
+  for (let k = 0; k < n && AUTO_HEAD + (k + 1) * AUTO_POINT <= d.length; k++) {
+    const o = AUTO_HEAD + k * AUTO_POINT;
+    beat += f64(d, o);
+    const value = f64(d, o + 8), tension = f32(d, o + 16);
+    if (!Number.isFinite(beat) || !Number.isFinite(value)) break;
+    out.push({ beat, value: Math.max(0, Math.min(1, value)), tension: Number.isFinite(tension) ? Math.max(-1, Math.min(1, tension)) : 0 });
+  }
+  return out;
+}
+
+/** Every automation link (event 227, 20 bytes): bytes 2-3 the automation channel (a controller that isn't a channel
+ *  sets the top bit: left out), 8-11 a mixer-param record's id bytes (pid, type, (track << 6) | slot). */
+function readLinks(ev: FlpEvent[], inserts: number): AutoLink[] {
+  const pe = ev.find((e) => e.id === E_MIXER_PARAMS);
+  const base = pe ? mixerBase(pe.data) : null;
+  const out: AutoLink[] = [];
+  for (const { id, data: d } of ev) {
+    if (id !== E_AUTO_LINK || d.length < 12) continue;
+    const channel = u16(d, 2);
+    if (channel & 0x8000) continue;
+    const cd = u16(d, 10), track = cd >> 6;
+    const k = base === null ? track & 0x7f : track - base;
+    out.push({ channel, pid: d[8], type: d[9], insert: k >= 0 && k < inserts ? k : null, slot: cd & 0x3f });
   }
   return out;
 }

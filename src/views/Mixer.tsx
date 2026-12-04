@@ -73,7 +73,7 @@ type Link = { kind: "to" | "from"; level: number } | null;
  * strips it sends to carry a lime arrow at the foot (its level), and those that send into it a pink one. The meters
  * (`data-meter`) and a stem still arriving (`data-stem`) are drawn by the page, not by React. The faders and the pan
  * knobs move the stems (drag up and down, as FL's; double-click: back where the project saved them): a strip's only
- * when there's a stem at or under it.
+ * when there's a stem at or under it. A gap before a strip is a separator ghillie put there (FL's Group > Separator).
  */
 export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mixable, quiet, onMix, onTouch, desk, onDesk }: Props) {
   const strips = useMemo(() => [...song.inserts].sort((a, b) => a.index - b.index), [song]);
@@ -134,7 +134,7 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
               data-index={i.index}
               data-stem={i.stem ? i.index : undefined}
               aria-current={open === i.index ? "true" : undefined}
-              className={[open === i.index && "open", quiet?.has(i.index) && "quiet", !i.on && "off", i.index === 0 && "master", link && `link-${link.kind}`, moved && "moved"].filter(Boolean).join(" ") || undefined}
+              className={[open === i.index && "open", quiet?.has(i.index) && "quiet", !i.on && "off", i.index === 0 && "master", link && `link-${link.kind}`, moved && "moved", i.separator && "sep"].filter(Boolean).join(" ") || undefined}
               style={color ? ({ "--c": color } as CSSProperties) : undefined}
             >
               <button

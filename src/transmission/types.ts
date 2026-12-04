@@ -44,6 +44,7 @@ export interface SongClip {
   start?: number;
   end?: number;
   channel?: number; // an audio or automation clip
+  offset?: number; // an automation clip trimmed on the left: ticks into its points where it starts
 }
 
 export interface SongPattern {
@@ -66,6 +67,25 @@ export interface SongChannel {
   color: Rgb | null;
   on: boolean;
   layer?: number[]; // a layer's channels
+  auto?: SongAuto; // an automation clip's curve and what it moves
+}
+
+/** An automation clip: its points, three numbers each (beats from the clip's start, the value 0-1, the bend of the
+ *  curve from the point before, -1 to 1), and what it moves. */
+export interface SongAuto {
+  points: number[];
+  targets: SongAutoTarget[];
+}
+
+/** What an automation clip moves, on one insert: its fader (the value x 125%, as FL's fader), its pan (0.5 centre),
+ *  an effect slot's mix (0-100%), its send to another insert (x 125%), a plugin's parameter in a slot, or something
+ *  else of the insert's (FL's built-in EQ's bands, ...). */
+export interface SongAutoTarget {
+  insert: number;
+  what: "volume" | "pan" | "mix" | "send" | "param" | "other";
+  slot?: number; // mix and param
+  to?: number; // send
+  param?: number; // param: the plugin's parameter index; other: FL's own id for it
 }
 
 export interface SongSlot {
@@ -93,6 +113,7 @@ export interface SongInsert {
   routes: SongRoute[];
   stem: boolean; // carries sound in the stretch, so it has a stem of its own
   channels: number[]; // the channels that play into it
+  separator?: boolean; // FL draws a separator before it (Insert > Group > Separator)
 }
 
 /** manifest.json: where every segment is, and the levels and checks transmit measured. */

@@ -26,16 +26,27 @@ Firefox too); Safari and iOS haven't been tried yet.
 - **Laid out as FL is,** after ghillie's own FL layout: on a computer the page is one window of FL's windows, each
   under a title bar: the playlist filling what the header and the mixer leave, the piano roll when an insert with
   notes is open, and the mixer docked at the foot (drag its title bar to make it taller or shorter; the page keeps the
-  height). F5, F7 and F9, or the three buttons by the volume, show and hide the playlist, the piano roll and the mixer,
-  as in FL, and the page remembers which are hidden. On a phone it's a page that scrolls: the playlist, the mixer's
+  height). F5, F6, F7 and F9, or the buttons by the volume, show and hide the playlist, the channel rack, the piano
+  roll and the mixer, as in FL, and the page remembers which are hidden. On a phone it's a page that scrolls: the playlist, the mixer's
   strips to swipe through, the insert opened under them.
 - **The arrangement,** across the top: FL's playlist as it's saved, a lane for each track under a ruler in bars and
   beats, and FL's scroll bar over it (drag it to move along, drag its ends to zoom, double-click for the whole song).
   A pattern clip shows its notes small inside it, an audio clip its insert's waveform and an automation clip its
-  name. The playhead follows the sound, and its counter keeps one width as it counts. Click a clip's name to open the
+  curve. FL's handle at the playlist's top right makes every track taller or shorter (drag it up and down; the page
+  keeps the height; under 22 px the clips go without names, as in FL). The playhead follows the sound, and its counter keeps one width as it counts. Click a clip's name to open the
   insert its sound goes through: that insert's clips stay lit and the rest go faint, and the playlist's title bar
   says what's lit. Its ×, the name or the strip clicked again, or Esc closes it and lights every clip again.
   Double-click a clip to loop its bars (again to stop).
+- **The automation, moving:** whatever ghillie's automation clips move, they move here as the song plays: a fader, a
+  pan knob, and on the insert opened, a list of everything automated on it (a slot's mix, a send, a plugin's
+  parameter) with its value as it plays. FL's rule holds: the last clip to start is in charge, it holds its last value
+  after it ends, and before any clip the value saved in the project stands. It's only to watch: the stems were
+  rendered with their automation, so the sound already has it, and a fader the listener moves stays where they put it.
+  The curves' bends are matched by eye to FL's, not decoded.
+- **The channel rack,** under the playlist (F6): every channel that plays notes, in FL's order, with its light, the
+  insert it plays into and its name, and beside it the bar under the playhead as FL's step buttons, or as FL's little
+  piano roll for a channel with a melody or long notes. The step playing is outlined as the song moves. Click a
+  channel to open its insert. (On a phone it starts hidden.)
 - **The scopes,** down the right beside the playlist, as ghillie keeps three Wave Candys on his master: a
   vectorscope (the stereo picture: mono straight up, each side alone at 45°), a spectrogram (the last few seconds of
   frequencies, each C labelled as FL names them, on a log scale so the sub and the bass have room) and an
@@ -48,7 +59,8 @@ Firefox too); Safari and iOS haven't been tried yet.
 - **The mixer,** as FL's compact mixer draws it: a narrow strip for every insert side by side in FL's order, the
   Master first, each tinted its colour with its number on top and its name written upward, a meter that moves with
   the music, its pan knob and fader, a round switch that mutes (ctrl-click or right-click: solo, as in FL) and S to
-  solo. The wheel moves along the strips. With an insert open, the strips it sends to have a lime ▲ at the foot and
+  solo. A gap between strips is a separator ghillie put there in FL, between the song's sections. The wheel moves
+  along the strips. With an insert open, the strips it sends to have a lime ▲ at the foot and
   those sending into it a pink ▼ (sc for a sidechain).
 - **The faders and pan knobs work:** drag one up or down as in FL (ctrl or shift: fine), or focus it and use the
   arrow keys; double-click puts it back where the project saved it. A moved fader or knob turns pink, and the stems
@@ -67,8 +79,8 @@ Firefox too); Safari and iOS haven't been tried yet.
   percent) and knobs (percent left or right) moved. Any moment, and any mix, can be shared as a link. A refresh
   starts the listening over: the release as released, nothing soloed, muted, moved or looped, the playhead and the
   insert opened where they were. (The volume and which windows are shown are the listener's own, and stay.)
-- **The keys:** space plays and pauses, the arrows seek, Page Up and Page Down zoom (as in FL), F5, F7 and F9 show
-  and hide FL's windows, `l` loops the selection in whole bars, `s` and `m` solo and mute the insert opened, and `?`
+- **The keys:** space plays and pauses, the arrows seek, Page Up and Page Down zoom (as in FL), F5, F6, F7 and F9
+  show and hide FL's windows, `l` loops the selection in whole bars, `s` and `m` solo and mute the insert opened, and `?`
   lists the rest.
 
 ## How it's built
@@ -87,7 +99,8 @@ Firefox too); Safari and iOS haven't been tried yet.
   hit: one take of it through its own insert, after its fader, taken only where the kit's channels are the song's by
   name. Names can be changed for the page (the config's `rename`), and a name changed is then checked to be gone from
   every file, as paths from the computer that made it and street addresses are. `npm run transmit -- --config
-  <song.json>` makes one, and `npm run upload` puts every one made on the media site.
+  <song.json>` makes one, `--song-only` remakes just its `song.json` (after the decoder learns something new, without
+  rendering the sound again), and `npm run upload` puts every one made on the media site.
 - **The page** ([`src/views`](src/views)). A transmission opens at its own address, and only the arrangement, the
   mixer and the waveforms in view are fetched to draw it. The timeline's store holds the playhead and the view, and
   moving either redraws canvases without a React render.
@@ -137,7 +150,10 @@ and each has a test.
 The port to TypeScript was checked against flp.py on every `.flp` on ghillie's computer: 5,395 projects from FL 20
 to 2026, not only the ones his own index lists. Both read the same channels, patterns, arrangements, playlist
 items, notes, clips, inserts, slots and paths from every one. The largest, 902.9 MB with its audio inside it, reads in
-326 ms. The port also reads what flp.py never needed: the names and colours of tracks, channels, patterns and inserts.
+326 ms. The port also reads what flp.py never needed: the names and colours of tracks, channels, patterns and inserts,
+the mixer's separators, and the automation: an automation channel's points (event 234: from one point to the next in
+beats, the value, the bend), what it moves (event 227: the same id bytes as a mixer setting, so a fader, a pan, a
+slot's mix, a send or a plugin's parameter), and where a clip of it was trimmed on the left.
 
 Reading déjà vu closely found two things in the project itself. ghillie's own clipper, bale, sits on the pre-master's
 last slot, saved switched off (the first read missed it). And one clap goes to no insert at all, straight into the

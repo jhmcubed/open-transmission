@@ -1,12 +1,14 @@
 // The song's lanes for the timeline: a playlist track each (its clips, a pattern clip's notes small inside it, an audio
-// clip's waveform, automation as a named block), and an insert's piano roll. Drawn on canvas; no React.
+// clip's waveform, an automation clip's curve), and an insert's piano roll. Drawn on canvas; no React.
 import type { Lane, LaneView } from "@jhmcubed/timeline/lanes";
 import { clipName, keyName, rgb, seconds, type Clock, type PlacedNote } from "../transmission/model";
 import { peakRange, type Peaks } from "../transmission/load";
 import type { Song, SongChannel, SongClip, SongPattern } from "../transmission/types";
+import { curveAt } from "./automation";
 
 export const TRACK_HEIGHT = 30;
 const HEAD = 12; // a clip's header strip, where its name is
+export const NAMED = 22; // px: rows shorter than this leave their clips' names out (the strip would fill them)
 const SMALL = "11px ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace";
 const FALLBACK: [number, number, number] = [92, 102, 108];
 
@@ -28,14 +30,16 @@ interface Drawn {
   inserts: number[]; // the inserts its sound goes through, the most played first
   notes: number[] | null; // a pattern clip's notes in view: [t, length, key] flat, ticks from the stretch's start
   keys: [number, number];
+  curve: { points: number[]; offset: number; ppq: number } | null; // an automation clip's
 }
 
 /** The inserts a clip's sound goes into: an audio clip's channel's, a pattern clip's channels' (the one with the most
- *  notes in it first). An automation clip's: none. */
+ *  notes in it first). An automation clip's: the inserts it moves something on. */
 export function clipInserts(c: SongClip, chans: Map<number, SongChannel>, pats: Map<number, SongPattern>): number[] {
   if (c.pattern === undefined) {
     const ch = c.channel !== undefined ? chans.get(c.channel) : undefined;
-    return ch && ch.kind !== "automation" ? [ch.insert] : [];
+    if (ch?.kind === "automation") return [...new Set((ch.auto?.targets ?? []).map((x) => x.insert))];
+    return ch ? [ch.insert] : [];
   }
   const p = pats.get(c.pattern), count = new Map<number, number>();
   const a = c.start ?? 0, b = c.end ?? Infinity;
@@ -73,9 +77,10 @@ export function clipAt(clips: PlacedClip[] | undefined, t: number): PlacedClip |
   return hit;
 }
 
-/** A lane for every playlist track the stretch shows, top to bottom. With `lit`, the clips whose sound goes through
- *  none of those inserts are drawn faint (the insert opened, and those under it). */
-export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource, lit?: Set<number> | null): Lane[] {
+/** A lane for every playlist track the stretch shows, top to bottom, `height` px each (FL's track height handle). With
+ *  `lit`, the clips whose sound goes through none of those inserts are drawn faint (the insert opened, and those under
+ *  it). */
+export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource, lit?: Set<number> | null, height = TRACK_HEIGHT): Lane[] {
   const chans = new Map(song.channels.map((c) => [c.index, c]));
   const pats = new Map(song.patterns.map((p) => [p.id, p]));
   const s0 = song.stretch.start;
@@ -103,6 +108,7 @@ export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource, lit?: 
       t: c.pos - s0, length: c.length, name, kind, muted: c.muted, color: color ?? FALLBACK, notes, keys,
       insert: kind === "audio" && ch ? ch.insert : null,
       inserts: clipInserts(c, chans, pats),
+      curve: ch?.auto?.points.length ? { points: ch.auto.points, offset: c.offset ?? 0, ppq: song.ppq } : null,
     };
     byTrack.set(c.track, [...(byTrack.get(c.track) ?? []), d]);
   }
@@ -112,12 +118,13 @@ export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource, lit?: 
     return {
       id: `track-${tr.index}`,
       label: tr.on ? label : `${label} (off)`,
-      height: TRACK_HEIGHT,
+      height,
       swatch: rgb(tr.color) ?? undefined,
       draw: (ctx, v) => drawClips(ctx, v, clips, clock, peaks, lit),
       describe: (t) => {
         const here = clips.filter((c) => c.t <= t && t < c.t + c.length);
-        return here.length ? here.map((c) => `${c.name}${c.muted ? " (muted)" : ""}`).join(", ") : null;
+        const at = (c: Drawn) => (c.curve ? ` ${Math.round(curveAt(c.curve.points, (c.curve.offset + t - c.t) / c.curve.ppq) * 100)}%` : "");
+        return here.length ? here.map((c) => `${c.name}${at(c)}${c.muted ? " (muted)" : ""}`).join(", ") : null;
       },
     } satisfies Lane;
   });
@@ -133,7 +140,7 @@ function drawClips(ctx: CanvasRenderingContext2D, v: LaneView, clips: Drawn[], c
     const w = Math.max(1, x1 - x0);
     const [r, g, b] = c.color;
     // a clip wide enough for its name has a header strip, as FL draws one; what's in it sits underneath
-    const head = w > 34 ? HEAD : 0, top = 1 + head, room = h - 2 - head;
+    const head = w > 34 && h >= NAMED ? HEAD : 0, top = 1 + head, room = h - 2 - head;
     const faint = !!lit && !c.inserts.some((i) => lit.has(i));
     ctx.globalAlpha = (c.muted ? 0.32 : 1) * (faint ? 0.22 : 1);
     ctx.fillStyle = `rgba(${r},${g},${b},${c.kind === "automation" ? 0.16 : 0.3})`;
@@ -153,6 +160,26 @@ function drawClips(ctx: CanvasRenderingContext2D, v: LaneView, clips: Drawn[], c
         if (e < 0 || x > v.w) continue;
         ctx.fillRect(x, nt + nr - ((c.notes[k + 2] - lo) / span) * nr - 1, Math.max(1, e - x - 0.5), 1.5);
       }
+    } else if (c.curve && w > 3) {
+      // the curve, as FL draws an automation clip's: a line over a faint fill, the clip's height its 0-100%
+      const { points, offset, ppq } = c.curve, bot = top + room - 1, span = room - 3;
+      const px0 = Math.max(0, Math.floor(x0)), px1 = Math.min(v.w, Math.ceil(x1));
+      ctx.beginPath();
+      for (let px = px0; px <= px1; px++) {
+        const tt = Math.min(c.t + c.length, Math.max(c.t, v.from + px * v.upp));
+        const y = bot - curveAt(points, (offset + tt - c.t) / ppq) * span;
+        if (px === px0) ctx.moveTo(px, y);
+        else ctx.lineTo(px, y);
+      }
+      // (the line is the clip's colour, lightened, so a curve reads on any clip)
+      ctx.strokeStyle = `rgb(${(r + 2 * 255) / 3},${(g + 2 * 255) / 3},${(b + 2 * 255) / 3})`;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.lineTo(px1, bot);
+      ctx.lineTo(px0, bot);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${r},${g},${b},0.35)`;
+      ctx.fill();
     } else if (c.insert != null && peaks && w > 6) {
       const p = peaks.get(c.insert);
       if (!p) peaks.want(c.insert);

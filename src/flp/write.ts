@@ -2,7 +2,7 @@
 // the events the reader reads, laid out the way FL 20, 24 and 2026 save them (a port of ghillie's tests/fake.py, plus
 // names and colours). Nothing here makes a project FL itself would open.
 import {
-  E_ARR_CURRENT, E_ARR_NAME, E_ARR_NEW, E_CH_COLOR, E_CH_ENABLED, E_CH_INSERT, E_CH_INSERT_W, E_CH_NEW, E_CH_TYPE,
+  E_ARR_CURRENT, E_ARR_NAME, E_AUTO_LINK, E_AUTO_POINTS, E_ARR_NEW, E_CH_COLOR, E_CH_ENABLED, E_CH_INSERT, E_CH_INSERT_W, E_CH_NEW, E_CH_TYPE,
   E_INS_COLOR, E_INS_FLAGS, E_INS_NAME, E_INS_OUTPUT, E_INS_ROUTING, E_LAYER_CHILD, E_LOOP_ACTIVE, E_LOOP_RANGE,
   E_MIXER_PARAMS, E_PAT_COLOR, E_PAT_NAME, E_PAT_NEW, E_PAT_NOTES, E_PLAYLIST, E_PLUG_DATA, E_PLUG_INTERNAL,
   E_PLUG_NAME, E_SAMPLE_PATH, E_SLOT_INDEX, E_TEMPO, E_THREE_BYTES, E_TIMESIG_BEAT, E_TIMESIG_NUM, E_TRACK_DATA,
@@ -19,6 +19,8 @@ class Bytes {
   u32(v: number) { return this.u16(v & 0xffff).u16((v >>> 16) & 0xffff); }
   i32(v: number) { return this.u32(v >>> 0); }
   u64(v: number) { return this.u32(v % 2 ** 32).u32(Math.floor(v / 2 ** 32)); }
+  f32(v: number) { const x = new DataView(new ArrayBuffer(4)); x.setFloat32(0, v, true); return this.raw(new Uint8Array(x.buffer)); }
+  f64(v: number) { const x = new DataView(new ArrayBuffer(8)); x.setFloat64(0, v, true); return this.raw(new Uint8Array(x.buffer)); }
   raw(d: ArrayLike<number>) { for (let i = 0; i < d.length; i++) this.b.push(d[i]); return this; }
   zeros(n: number) { for (let i = 0; i < n; i++) this.b.push(0); return this; }
   done() { return Uint8Array.from(this.b); }
@@ -53,14 +55,16 @@ export interface ItemSpec {
   size?: 32 | 60 | 88 | number; // 32 up to FL 20, 60 from FL 21, 88 in FL 2026
   uid?: number;
   muted?: boolean;
+  offset?: number; // an automation clip trimmed on the left: beats into its points (a float)
 }
 
 /** A playlist item. */
-export function item({ pos, length, track = 0, pattern, channel, start, end, size = 60, uid = 0, muted = false }: ItemSpec): Uint8Array {
+export function item({ pos, length, track = 0, pattern, channel, start, end, size = 60, uid = 0, muted = false, offset }: ItemSpec): Uint8Array {
   const idx = pattern !== undefined ? BASE + pattern : (channel ?? 0);
   const b = new Bytes().u32(pos).u16(BASE).u16(idx).u32(length).u16(499 - track)
     .raw([0x00, 0x00, 0x78, 0x00]).u16(0x40 | (muted ? ITEM_MUTED : 0)).raw([0x40, 0x64, 0x80, 0x80]);
   if (start !== undefined) b.i32(start).i32(end ?? start + length);
+  else if (offset !== undefined) b.f32(offset).i32(-1082130432);
   else b.i32(-1082130432).i32(-1082130432); // -1.0 as a float: the default
   if (size > 32) b.u32(uid).zeros(size - 36);
   return b.done();
@@ -103,6 +107,32 @@ export interface ChannelSpec {
   enabled?: boolean; // the channel's on/off event (FL saves one for every channel; none when left out)
   color?: Rgb;
   children?: number[]; // a layer's channels
+  points?: { beat: number; value: number; tension?: number }[]; // an automation clip's points (beats from its start)
+}
+
+export interface LinkSpec {
+  channel: number; // the automation channel
+  pid: number;
+  type?: number; // MP_TRACK (the default), MP_SEND, MP_PLUGIN
+  insert: number;
+  slot?: number;
+  base?: number; // the mixer's track numbering, as param()'s
+}
+
+/** An automation channel's points (event 234): 21 bytes (the count at 17), then 24 a point, each from the one before. */
+export function autoPoints(points: { beat: number; value: number; tension?: number }[]): Uint8Array {
+  const b = new Bytes().zeros(17).u32(points.length);
+  let at = 0;
+  for (const p of points) {
+    b.f64(p.beat - at).f64(p.value).f32(p.tension ?? 0).zeros(4);
+    at = p.beat;
+  }
+  return b.done();
+}
+
+/** What an automation channel moves (event 227): its channel at 2-3, a mixer-param record's id bytes at 8-11. */
+export function autoLink({ channel, pid, type = MP_TRACK, insert, slot = 0, base = 128 }: LinkSpec): Uint8Array {
+  return new Bytes().u16(0).u16(channel).zeros(4).u8(pid).u8(type).u16(((base + insert) << 6) | slot).zeros(8).done();
 }
 
 export interface SlotSpec {
@@ -153,6 +183,7 @@ export interface ProjectSpec {
   timesig?: [number, number];
   selection?: [number, number] | null;
   params?: Uint8Array[];
+  links?: LinkSpec[]; // what the automation clips move
   three?: boolean; // FL 25.2.3+'s three-byte event 172 near the top (default: when the version is 25.2.3 or later)
 }
 
@@ -204,6 +235,7 @@ export function project(spec: ProjectSpec): Uint8Array {
     if (c.sample) out.push(ev(E_SAMPLE_PATH, utxt(c.sample)));
     if (c.vst) out.push(ev(E_PLUG_DATA, vst(c.vst, undefined, true, c.vendor)));
     for (const k of c.children ?? []) out.push(ev(E_LAYER_CHILD, Uint8Array.of(k))); // a byte event (0-63)
+    if (c.points) out.push(ev(E_AUTO_POINTS, autoPoints(c.points)));
   });
   for (const a of spec.arrangements) {
     out.push(ev(E_ARR_NEW, new Bytes().u16(a.id).done()), ev(E_ARR_NAME, utxt(a.name ?? "")));
@@ -235,6 +267,7 @@ export function project(spec: ProjectSpec): Uint8Array {
   const params = new Bytes();
   (spec.params ?? []).forEach((p) => params.raw(p));
   out.push(ev(E_MIXER_PARAMS, params.done()));
+  for (const l of spec.links ?? []) out.push(ev(E_AUTO_LINK, autoLink(l)));
   const header = new Bytes().raw(enc.encode("FLhd")).u32(6).u16(0).u16(spec.channels.length).u16(spec.ppq ?? 96).done();
   return build(header, out);
 }

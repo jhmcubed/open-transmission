@@ -1,7 +1,7 @@
 // A made-up transmission for the tests and the smoke test: a song built in code (write.ts), read by the decoder, and a
 // manifest with no sound in it. Nothing here is Jace's music.
 import { readProject } from "../src/flp/project.ts";
-import { MP_ROUTE } from "../src/flp/project.ts";
+import { MP_PLUGIN, MP_ROUTE, MP_VOL } from "../src/flp/project.ts";
 import { barsStretch, toSong } from "../src/flp/song.ts";
 import { item, note, param, project } from "../src/flp/write.ts";
 import type { Manifest, Song } from "../src/transmission/types.ts";
@@ -12,14 +12,16 @@ export const ROUTE = "made-up";
 type Rgb = [number, number, number];
 
 /** Eight bars at 140: drums on insert 1 (kick on 2, sidechaining the bass at level 0; snare on 3), the bass on 4, a vox
- *  recording on 5, a filter automation, and the drums again on a track switched off. */
+ *  recording on 5 (a separator before it), a filter automation (the bass's EQ), the bass's fader automated down and up
+ *  in bars 3-4, and the drums again on a track switched off. */
 export function madeUpSong(): Song {
   const channels = [
     { name: "kick", insert: 2, color: [220, 60, 60] as Rgb },
     { name: "snare", insert: 3 },
     { name: "bass", type: 2, plugin: "3x Osc", insert: 4, color: [60, 140, 230] as Rgb },
     { name: "vox", type: 4, insert: 5 },
-    { name: "filter", type: 5, insert: 0 },
+    { name: "filter", type: 5, insert: 0, points: [{ beat: 0, value: 0.2 }, { beat: 32, value: 0.9, tension: -0.5 }] },
+    { name: "bass level", type: 5, insert: 0, points: [{ beat: 0, value: 0.8 }, { beat: 4, value: 0.4 }, { beat: 8, value: 0.8 }] },
   ];
   const drums = [];
   for (let t = 0; t < 2 * BAR; t += 96) {
@@ -34,6 +36,7 @@ export function madeUpSong(): Song {
     item({ pos: 4 * BAR, length: 4 * BAR, track: 2, channel: 3, uid: 11 }),
     item({ pos: 0, length: 8 * BAR, track: 3, channel: 4, uid: 12 }),
     item({ pos: 6 * BAR, length: 2 * BAR, track: 4, pattern: 1, start: 0, end: 2 * BAR, uid: 13 }),
+    item({ pos: 2 * BAR, length: 2 * BAR, track: 5, channel: 5, uid: 14 }),
   ];
   const inserts = [
     { name: "Master", slots: [{ name: "Fruity Limiter" }] },
@@ -41,14 +44,17 @@ export function madeUpSong(): Song {
     { name: "kick", routes: [1, 4] },
     { name: "snare", routes: [1] },
     { name: "bass", routes: [0], slots: [{ name: "Fruity Parametric EQ 2" }] },
-    { name: "vox", routes: [0] },
+    { name: "vox", routes: [0], flags: 76 | 1024 },
   ];
   const pr = readProject(project({
     channels,
     patterns: { 1: { notes: drums, name: "drums", color: [240, 120, 40] }, 2: { notes: bass, name: "bass line", color: [60, 140, 230] } },
-    arrangements: [{ id: 1, name: "song", items, muted: [4], tracks: [{ name: "Drums", color: [240, 120, 40] }, { name: "Bass" }, { name: "Vox" }, { name: "Filter" }, { name: "Old drums" }] }],
+    arrangements: [{ id: 1, name: "song", items, muted: [4], tracks: [{ name: "Drums", color: [240, 120, 40] }, { name: "Bass" }, { name: "Vox" }, { name: "Filter" }, { name: "Old drums" }, { name: "Bass level" }] }],
     inserts, current: 1, tempo: 140, selection: null,
-    params: [param(MP_ROUTE + 4, 2, 0, 0, 0, 0)], // the kick sidechains the bass: a send at level 0
+    // the Master's fader, as FL saves every insert's; the kick sidechains the bass: a send at level 0
+    // (both in the older numbering: no base, the insert in the low 7 bits; the automation links read the same way)
+    params: [param(MP_VOL, 0, 0, 12800, 0, 0), param(MP_ROUTE + 4, 2, 0, 0, 0, 0)],
+    links: [{ channel: 4, pid: 3, type: MP_PLUGIN, insert: 4, slot: 0, base: 0 }, { channel: 5, pid: MP_VOL, insert: 4, base: 0 }],
   }));
   return toSong(pr, barsStretch(pr, 1, 8));
 }

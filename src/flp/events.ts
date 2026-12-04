@@ -47,6 +47,9 @@ export const E_INS_ROUTING = 235;
 export const E_INS_OUTPUT = 147; // the last event of each insert
 export const E_SLOT_INDEX = 98; // the last event of each effect slot
 export const E_MIXER_PARAMS = 225; // 12-byte records: (id, insert, slot, value)
+// automation
+export const E_AUTO_POINTS = 234; // an automation channel's points: 21 bytes, then 24 a point (offset, value, tension)
+export const E_AUTO_LINK = 227; // what an automation clip moves: its channel, then a mixer-param record's id bytes
 
 // FL 25.2.3 and later write an event 172 near the top of every project with three bytes of data ("01 01 00"), not the
 // four its number says: read as four, it takes the first byte of the next event and the rest is misread until it

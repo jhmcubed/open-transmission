@@ -199,14 +199,16 @@ describe("the lanes", () => {
 
   it("makes a lane for every playlist track, naming the clips under the pointer", () => {
     const lanes = trackLanes(song, c);
-    expect(lanes.map((l) => l.label)).toEqual(["Drums", "Bass", "Vox", "Filter", "Old drums (off)"]);
-    expect(lanes.map((l) => l.id)).toEqual(["track-0", "track-1", "track-2", "track-3", "track-4"]);
+    expect(lanes.map((l) => l.label)).toEqual(["Drums", "Bass", "Vox", "Filter", "Old drums (off)", "Bass level"]);
+    expect(lanes.map((l) => l.id)).toEqual(["track-0", "track-1", "track-2", "track-3", "track-4", "track-5"]);
     expect(lanes[0].swatch).toBe("rgba(240,120,40,1)");
     expect(lanes[0].describe!(0)).toBe("drums");
     expect(lanes[1].describe!(BAR)).toBeNull();
     expect(lanes[1].describe!(3 * BAR)).toBe("bass line");
     expect(lanes[2].describe!(5 * BAR)).toBe("vox");
     expect(lanes[4].describe!(7 * BAR)).toBe("drums (muted)");
+    // an automation clip, with its value under the pointer: 0.8 down to 0.4 over its first bar
+    expect(lanes[5].describe!(2 * BAR + BAR / 2)).toBe("bass level 60%");
   });
 
   it("asks for an audio clip's waveform when it's drawn, then draws it", () => {

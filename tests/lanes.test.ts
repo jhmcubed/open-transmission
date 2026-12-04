@@ -13,7 +13,7 @@ describe("the clips", () => {
     expect(at(0, BAR)?.inserts).toEqual([2, 3]); // the drums: eight kicks, four snares
     expect(at(1, 3 * BAR)).toMatchObject({ name: "bass line", inserts: [4] });
     expect(at(2, 5 * BAR)).toMatchObject({ name: "vox", inserts: [5] });
-    expect(at(3, 0)?.inserts).toEqual([]); // automation: no sound of its own
+    expect(at(3, 0)?.inserts).toEqual([4]); // automation: no sound of its own, so the insert it moves (the bass's EQ)
   });
 
   it("finds the clip at a time, and none between them", () => {

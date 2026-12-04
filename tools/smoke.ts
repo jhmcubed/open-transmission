@@ -24,10 +24,39 @@ try {
   await b.go(`${web.url}/${ROUTE}?t=3.2&z=2-5&i=4&${m}`);
   await b.until("document.querySelectorAll('.arrangement .tl-lane').length > 0");
   check(await b.js(`document.title === "a made-up song ✼ open transmission"`), "opens the transmission at its address");
-  check((await b.js<number>("document.querySelectorAll('.arrangement .tl-lane').length")) === 5, "a lane for each of the playlist's 5 tracks");
+  check((await b.js<number>("document.querySelectorAll('.arrangement .tl-lane').length")) === 6, "a lane for each of the playlist's 6 tracks");
   check((await b.js<string>("[...document.querySelectorAll('.mixer li')].map((e) => e.dataset.index).join()")) === "0,1,2,3,4,5", "the mixer as FL's strips, in its order");
   check(await b.js(`!!document.querySelector('[aria-label="insert 4: bass"]')`), "the insert in the address opened");
   check((await b.js<number>("document.querySelectorAll('.roll .tl-lane').length")) === 1, "its piano roll");
+  // bar 3.2: the bass level clip a beat into its fall from 0.8 to 0.4, so the bass's fader at 0.7 x 125% = 87.5%
+  check(
+    await b.js(`(() => {
+      const cap = document.querySelector('.mixer li[data-index="4"] .fader > i'), v = document.querySelector('.insert [data-auto="volume:4"]');
+      return Math.abs(parseFloat(cap.style.bottom) - 70) < 0.01 && v.textContent.startsWith("88%");
+    })()`),
+    "the automation: the bass's fader where its clip has it, and its value on the insert's panel",
+  );
+  check(
+    await b.js(`(() => {
+      const rows = [...document.querySelectorAll('.rack li')].map((li) => li.textContent).join(), cv = document.querySelector('.rack canvas');
+      const px = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
+      return rows === "2kick,3snare,4bass" && cv.width > 0 && px.some((x, k) => k % 4 === 3 && x > 0);
+    })()`),
+    "the channel rack: its channels, the bar playing drawn",
+  );
+  check(
+    await b.js(`(async () => {
+      const h = document.querySelector('.pane-bar .rows'), lane = () => document.querySelector('.arrangement .tl-lane').getBoundingClientRect().height;
+      const before = lane();
+      h.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      const taller = lane();
+      h.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      return before === 30 && taller === 42 && lane() === 30 && localStorage.getItem("open-transmission.rows") === "30";
+    })()`),
+    "the playlist's track height, from its handle, kept",
+  );
   check((await b.js<string>("document.querySelector('.where span').textContent")).startsWith("bar 3.2.00 ✼"), "the playhead where the address put it");
   await b.until(`performance.getEntriesByType("resource").some((e) => e.name.endsWith("/peaks/5.bin"))`).catch(() => {});
   check(media.asked.includes(`${prefix}peaks/5.bin`), "an audio clip's waveform fetched when it's drawn");
