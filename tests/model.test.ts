@@ -121,6 +121,17 @@ describe("the address", () => {
     }
   });
 
+  it("carries the faders and knobs moved", () => {
+    const desk = new Map([[4, { volume: 0.805, pan: -1920 }], [2, { volume: 0, pan: NaN }]]);
+    const url = writePlace(c, { route: ROUTE, t: 0, view: null, insert: null, loop: null, mix: NO_MIX, desk });
+    expect(url).toBe("/made-up?fader=2:0,4:80.5&pan=4:-30");
+    const back = readPlace(c, "/made-up", url.split("?")[1]).desk!;
+    expect([...back.entries()]).toEqual([[2, { volume: 0, pan: NaN }], [4, { volume: 0.805, pan: -1920 }]]);
+    // a knob alone: its fader left for the page to fill in; nonsense: nothing
+    expect([...readPlace(c, "/made-up", "?pan=5:100").desk!.entries()]).toEqual([[5, { volume: NaN, pan: 6400 }]]);
+    expect(readPlace(c, "/made-up", "?fader=5:200,x&pan=5:-101").desk).toBeUndefined();
+  });
+
   it("ignores what isn't a place, and keeps a time inside the song", () => {
     expect(readPlace(c, "/made-up", "?t=nonsense&z=5-2&i=x&loop=4-2&solo=a,1&mute=2,,3")).toEqual({ route: ROUTE, t: 0, view: null, insert: null, loop: null, mix: NO_MIX });
     expect(readPlace(c, "/made-up", "?loop=7-99").loop).toEqual([6 * BAR, 8 * BAR]);

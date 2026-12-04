@@ -5,7 +5,7 @@
 // What plays: the release, until something's soloed or muted; then the stems, crossfaded in over 40 ms on the audio
 // clock once the ones that sound around the playhead are decoded (the release plays on until they are). Every piece →
 // its own gain (its seams and fades) → this playback's bus for its track (faded out at a seek or a pause) → the
-// track's gain (solo, mute, the switch) → the release (held back by the limiter's lookahead, so the two stay lined
+// track's gain (solo, mute, the switch, a fader moved) → a stem's pan (a knob turned) → the release (held back by the limiter's lookahead, so the two stay lined
 // up), or the stems summed through the limiter → the volume → the speakers.
 //
 // Levels: the release as released (gain 1), and every stem by the one gain that makes their sum, unlimited, as loud
@@ -68,6 +68,8 @@ export interface Player {
   setVolume(gain: number): void;
   /** null: the release; otherwise the stems that sound, by insert */
   setMix(sounding: Set<number> | null): void;
+  /** the faders and pan knobs moved: each stem's gain and pan against how it was rendered, by insert (none: as saved) */
+  setTrim(trim: Map<number, Trim>): void;
   /** the mixer's been touched: decode the stems around song time `song`, so a solo's ready when it's asked for */
   warm(song: number): void;
   /** an insert's stem at song time `song`: nothing there, decoded, or on its way */
@@ -79,6 +81,15 @@ export interface Player {
   on(fn: () => void): () => void;
   dispose(): void;
 }
+
+/** A stem's fader and pan as the listener left them, against the project as saved: a gain (1: as saved) and a pan
+ *  (−1 to 1, added to where it sits). */
+export interface Trim {
+  gain: number;
+  pan: number;
+}
+
+const QUIETEST = 1e-4; // a fader pulled all the way down: −80 dB, still "heard", so raising it again is only a gain
 
 /** The decoder's offset: where the calibration click lands in the decoded file against where it was put, in seconds
  *  (negative: this browser's decoder puts audio early). */
@@ -108,6 +119,7 @@ interface Graph {
   stems: GainNode;
   delay: DelayNode;
   track: GainNode[];
+  pan: (StereoPannerNode | null)[]; // a stem's knob (the release has none)
   levels: number[]; // where each track's gain was last sent (an AudioParam's value doesn't know what's scheduled)
 }
 
@@ -117,13 +129,17 @@ function graphOf(ctx: BaseAudioContext, tracks: number): Graph {
   const delay = ctx.createDelay(0.1);
   delay.connect(out);
   const stems = ctx.createGain();
+  const pan: (StereoPannerNode | null)[] = [];
   const track = Array.from({ length: tracks }, (_, t) => {
     const g = ctx.createGain();
     g.gain.value = 0;
-    g.connect(t === 0 ? delay : stems);
+    const p = t > 0 && typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
+    pan.push(p);
+    if (p) g.connect(p).connect(stems);
+    else g.connect(t === 0 ? delay : stems);
     return g;
   });
-  return { out, stems, delay, track, levels: track.map(() => 0) };
+  return { out, stems, delay, track, pan, levels: track.map(() => 0) };
 }
 
 /** A track's gain to `v` from context time `at`, over `dur`. */
@@ -216,6 +232,7 @@ export class Engine implements Player {
   private measured = false; // the calibration came back (or didn't come: no correction)
   private asked: { song: number; since: number; kind: "cold" | "warm" | "seek"; decoded: boolean } | null = null;
   private sounding: Set<number> | null = null; // the mix heard (null: the release)
+  private trims = new Map<number, Trim>(); // the faders and knobs moved, by insert
   private want: Set<number> | null = null; // the mix asked for
   private change = 0; // the mix change on its way (a later one calls it off)
   private warmed = false; // the mixer's been touched: the stems are kept decoded around the playhead
@@ -324,6 +341,7 @@ export class Engine implements Player {
     this.sched.loop = this.loop;
     this.sched.setActive(this.activeTracks(), 0);
     this.applyLevels(0, 0);
+    this.applyPans(g, 0);
     return ctx;
   }
 
@@ -338,7 +356,27 @@ export class Engine implements Player {
   }
 
   private levelOf(t: number, mix: Set<number> | null): number {
-    return mix ? (t > 0 && mix.has(this.tracks[t].insert!) ? 1 : 0) : t === 0 ? 1 : 0;
+    if (!mix) return t === 0 ? 1 : 0;
+    const i = this.tracks[t].insert;
+    return t > 0 && mix.has(i!) ? Math.max(QUIETEST, this.trims.get(i!)?.gain ?? 1) : 0;
+  }
+
+  /** Each stem's pan knob where the trim puts it, from context time `at` (over `dur`: a knob turned while it plays). */
+  private applyPans(g: Graph, at: number, dur = 0) {
+    this.tracks.forEach((tr, t) => {
+      const p = g.pan[t];
+      if (!p || tr.insert == null) return;
+      const v = Math.max(-1, Math.min(1, this.trims.get(tr.insert)?.pan ?? 0));
+      if (p.pan.value === v) return;
+      p.pan.cancelScheduledValues(at);
+      if (dur > 0) {
+        p.pan.setValueAtTime(p.pan.value, at);
+        p.pan.linearRampToValueAtTime(v, at + dur);
+      } else {
+        p.pan.setValueAtTime(v, at);
+        p.pan.value = v;
+      }
+    });
   }
 
   private applyLevels(at: number, dur: number) {
@@ -710,6 +748,15 @@ export class Engine implements Player {
     if (this.ctx && this.graph) this.graph.out.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
   }
 
+  setTrim(trim: Map<number, Trim>) {
+    this.trims = new Map(trim);
+    const c = this.ctx, g = this.graph;
+    if (!c || !g) return;
+    const dur = this.state === "playing" ? RAMP : 0;
+    this.applyLevels(c.currentTime, dur);
+    this.applyPans(g, c.currentTime, dur);
+  }
+
   setMix(mix: Set<number> | null) {
     this.want = mix;
     if (mix) this.warmed = true;
@@ -826,6 +873,7 @@ export class Engine implements Player {
     await Promise.all(list.map((p) => this.load(p.track, p.seg, true)));
     const off = new OfflineAudioContext(2, Math.ceil((to - from) * ctx.sampleRate), ctx.sampleRate);
     const g = graphOf(off, this.tracks.length);
+    this.applyPans(g, 0);
     if (o.limit) {
       const { node, delay } = await limiterFor(off, limiterUrl);
       g.stems.connect(node).connect(g.out);

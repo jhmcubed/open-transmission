@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Solo and mute as the mixer tree runs, and what the decode budget lets go first.
 import { describe, expect, it } from "vitest";
-import { isRelease, NO_MIX, sounding, toggle, withStems } from "../src/audio/mix.ts";
+import { faderDb, faderGain, isRelease, NO_MIX, setDesk, sounding, toggle, trims, withStems, type Desk } from "../src/audio/mix.ts";
 import { due, letGo, type Held, type Where } from "../src/audio/cache.ts";
 import { mixerParents } from "../src/transmission/model.ts";
 import { madeUpSong } from "./fixture.ts";
@@ -68,5 +68,43 @@ describe("the decode budget", () => {
     // pinned or due within `near`: never
     expect(letGo(held, where({ pinned: (k) => k === "1:35" })).map((h) => h.key)).not.toContain("1:35");
     expect(letGo([seg(1, 21, 30)], where())).toEqual([]);
+  });
+});
+
+describe("the faders and knobs", () => {
+  const saved = song.inserts.map((i) => ({ index: i.index, volume: i.volume, pan: i.pan }));
+  const at = (i: number) => saved.find((s) => s.index === i)!;
+
+  it("follows FL's fader law", () => {
+    expect(faderGain(1)).toBe(1);
+    expect(20 * Math.log10(faderGain(1.25))).toBeCloseTo(5.49, 2);
+    expect(faderDb(1)).toBe("0.0 dB");
+    expect(faderDb(1.25)).toBe("+5.5 dB");
+    expect(faderDb(0.8)).toBe("−5.5 dB");
+    expect(faderDb(0)).toBe("−∞ dB");
+  });
+
+  it("moves a stem's own fader and pan against where it was saved", () => {
+    const desk: Desk = setDesk(new Map(), at(4), { volume: at(4).volume * 0.5, pan: at(4).pan + 3200 });
+    const t = trims(stems, desk, saved, parents);
+    expect([...t.keys()]).toEqual([4]);
+    expect(t.get(4)!.gain).toBeCloseTo(Math.pow(0.5, 2.832), 6);
+    expect(t.get(4)!.pan).toBeCloseTo(0.5, 6);
+  });
+
+  it("moves every stem under a bus by the bus's fader", () => {
+    const t = trims(stems, setDesk(new Map(), at(1), { volume: at(1).volume / 2 ** (1 / 2.832) }), saved, parents);
+    expect([...t.keys()].sort()).toEqual([2, 3]);
+    expect(t.get(2)!.gain).toBeCloseTo(0.5, 6);
+    expect(t.get(3)!.gain).toBeCloseTo(0.5, 6);
+  });
+
+  it("drops a fader set back where it was saved off the desk", () => {
+    let desk = setDesk(new Map(), at(5), { volume: 0.2 });
+    expect(desk.size).toBe(1);
+    desk = setDesk(desk, at(5), { volume: at(5).volume });
+    expect(desk.size).toBe(0);
+    expect(setDesk(setDesk(new Map(), at(5), { pan: 100 }), at(5), null).size).toBe(0);
+    expect(trims(stems, new Map(), saved, parents).size).toBe(0);
   });
 });

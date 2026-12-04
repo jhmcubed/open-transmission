@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { faderPct, panText, rgb } from "../transmission/model";
 import type { Song } from "../transmission/types";
+import { faderDb } from "../audio/mix";
 
 const SLOTS = 10; // an FL insert's effect slots
 
@@ -12,11 +13,13 @@ interface Props {
   /** the channels with a drum hit, and what plays one */
   hits?: Set<number>;
   onHit?(channel: number): void;
+  /** its fader and knob, if the listener has moved them */
+  moved?: { volume: number; pan: number };
 }
 
 /** An insert opened: what it is, where it sends, its chain in slot order and the channels that play into it (a drum
  *  channel's hit with them, from ghillie's drum kit). */
-export const Insert = memo(function Insert({ song, index, notes, onClose, hits, onHit }: Props) {
+export const Insert = memo(function Insert({ song, index, notes, onClose, hits, onHit, moved }: Props) {
   const ins = song.inserts.find((i) => i.index === index);
   if (!ins) return null;
   const names = new Map(song.inserts.map((i) => [i.index, i.name]));
@@ -32,7 +35,9 @@ export const Insert = memo(function Insert({ song, index, notes, onClose, hits, 
         </button>
       </header>
       <p className="facts">
-        {ins.on ? "on" : "off (muted)"} ✼ effects {ins.fx ? "on" : "off"} ✼ fader {faderPct(ins.volume)} ✼ pan {panText(ins.pan)}
+        {ins.on ? "on" : "off (muted)"} ✼ effects {ins.fx ? "on" : "off"} ✼ fader {faderPct(moved?.volume ?? ins.volume)} ({faderDb(moved?.volume ?? ins.volume)}
+        {moved && moved.volume !== ins.volume ? `, saved at ${faderPct(ins.volume)}` : ""}) ✼ pan {panText(moved?.pan ?? ins.pan)}
+        {moved && moved.pan !== ins.pan ? ` (saved: ${panText(ins.pan)})` : ""}
         {ins.stem ? " ✼ a stem of its own" : " ✼ no stem: nothing plays through it here"}
       </p>
       {ins.routes.length > 0 && (

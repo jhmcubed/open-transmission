@@ -1,7 +1,7 @@
-import { memo, useEffect, useMemo, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { faderPct, panText, rgb } from "../transmission/model";
 import type { Song } from "../transmission/types";
-import type { Mix } from "../audio/mix";
+import { FADER_TOP, PAN_FULL, faderDb, type Desk, type Mix } from "../audio/mix";
 
 interface Props {
   song: Song;
@@ -15,10 +15,53 @@ interface Props {
   onMix?(kind: "solo" | "mute", insert: number): void;
   /** the pointer's come to the mixer, or the keys have: S and M may be next */
   onTouch?(): void;
+  /** the faders and knobs the listener has moved, and moving one (null: back where it was saved) */
+  desk?: Desk;
+  onDesk?(insert: number, to: { volume?: number; pan?: number } | null): void;
 }
 
-const FADER_TOP = 1.25; // FL's fader runs to 16,000 over 12,800: 125%
-const PAN_FULL = 6400; // FL's pan as saved, at full left or right
+const FADER_PX = 120; // a drag this far moves a fader end to end (ctrl or shift: a tenth as far, FL's fine)
+const KNOB_PX = 100; // and a knob
+
+/** A fader or a knob dragged up and down, as FL's are: by how far the pointer moves, not where it is. */
+function dragValue(e: ReactPointerEvent<HTMLElement>, from: number, lo: number, hi: number, px: number, set: (v: number) => void) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const el = e.currentTarget;
+  let v = from, y = e.clientY;
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    // (a pointer the browser no longer has)
+  }
+  el.classList.add("held");
+  const move = (m: PointerEvent) => {
+    const fine = m.ctrlKey || m.metaKey || m.shiftKey ? 0.1 : 1;
+    v = Math.max(lo, Math.min(hi, v - ((m.clientY - y) / px) * (hi - lo) * fine));
+    y = m.clientY;
+    set(v);
+  };
+  const up = () => {
+    el.classList.remove("held");
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", up);
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+}
+
+/** Up and down on a focused fader or knob (page keys: a bigger step); Home: where it was saved. */
+function keyValue(e: ReactKeyboardEvent, v: number, lo: number, hi: number, step: number, set: (v: number) => void, reset: () => void) {
+  const by = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: step * 10, PageDown: -step * 10 }[e.key];
+  if (by == null && e.key !== "Home") return;
+  e.preventDefault();
+  e.stopPropagation(); // (not the page's keys: the playhead stays where it is)
+  if (e.key === "Home") reset();
+  else set(Math.max(lo, Math.min(hi, v + by!)));
+}
 
 /** How the insert opened routes to and from a strip: FL's arrows under the strips. */
 type Link = { kind: "to" | "from"; level: number } | null;
@@ -28,9 +71,11 @@ type Link = { kind: "to" | "from"; level: number } | null;
  * its name, its meter beside the fader where it was saved, its pan, and the switches: the round one mutes what plays
  * through it (ctrl-click or right-click: solo, as in FL), S solos it. Click a strip to open it. With one open, the
  * strips it sends to carry a lime arrow at the foot (its level), and those that send into it a pink one. The meters
- * (`data-meter`) and a stem still arriving (`data-stem`) are drawn by the page, not by React.
+ * (`data-meter`) and a stem still arriving (`data-stem`) are drawn by the page, not by React. The faders and the pan
+ * knobs move the stems (drag up and down, as FL's; double-click: back where the project saved them): a strip's only
+ * when there's a stem at or under it.
  */
-export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mixable, quiet, onMix, onTouch }: Props) {
+export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mixable, quiet, onMix, onTouch, desk, onDesk }: Props) {
   const strips = useMemo(() => [...song.inserts].sort((a, b) => a.index - b.index), [song]);
   const links = useMemo(() => {
     const m = new Map<number, Link>();
@@ -72,6 +117,11 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
           const link = links.get(i.index);
           const color = rgb(i.color);
           const can = !!onMix && !!mixable?.has(i.index);
+          const moved = desk?.get(i.index);
+          const volume = moved?.volume ?? i.volume, pan = moved?.pan ?? i.pan;
+          const turn = !!onDesk && !!mixable?.has(i.index); // (a fader with no stem at or under it moves nothing)
+          const setVolume = (v: number) => onDesk?.(i.index, { volume: Math.round(v * 1000) / 1000 });
+          const setPan = (p: number) => onDesk?.(i.index, { pan: Math.round(p / 64) * 64 });
           const muteClick = (e: ReactMouseEvent) => {
             e.stopPropagation();
             if (e.ctrlKey || e.metaKey) onMix?.("solo", i.index);
@@ -83,14 +133,14 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
               data-index={i.index}
               data-stem={i.stem ? i.index : undefined}
               aria-current={open === i.index ? "true" : undefined}
-              className={[open === i.index && "open", quiet?.has(i.index) && "quiet", !i.on && "off", i.index === 0 && "master", link && `link-${link.kind}`].filter(Boolean).join(" ") || undefined}
+              className={[open === i.index && "open", quiet?.has(i.index) && "quiet", !i.on && "off", i.index === 0 && "master", link && `link-${link.kind}`, moved && "moved"].filter(Boolean).join(" ") || undefined}
               style={color ? ({ "--c": color } as CSSProperties) : undefined}
             >
               <button
                 type="button"
                 className="ins"
                 onClick={() => onOpen(i.index)}
-                title={`${i.index} ${i.name}${i.on ? "" : " (off)"} ✼ fader ${faderPct(i.volume)} ✼ pan ${panText(i.pan)}${i.stem ? " ✼ a stem of its own" : ""}`}
+                title={`${i.index} ${i.name}${i.on ? "" : " (off)"} ✼ fader ${faderPct(volume)} (${faderDb(volume)}) ✼ pan ${panText(pan)}${moved ? ` ✼ saved at ${faderPct(i.volume)}, ${panText(i.pan)}` : ""}${i.stem ? " ✼ a stem of its own" : ""}`}
               >
                 <span className="n">{i.index === 0 ? "M" : i.index}</span> <span className="name">{i.name}</span>
                 {i.stem && <span className="stem" title="has a stem of its own">✼</span>}
@@ -116,13 +166,49 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
                   </>
                 )}
               </span>
-              <span className="pan" aria-hidden="true" onClick={() => onOpen(i.index)}>
-                <i style={{ transform: `rotate(${Math.max(-1, Math.min(1, i.pan / PAN_FULL)) * 135}deg)` }} />
+              <span
+                className={`pan${moved && moved.pan !== i.pan ? " changed" : ""}`}
+                {...(turn
+                  ? {
+                      role: "slider",
+                      tabIndex: 0,
+                      "aria-label": `${i.name}'s pan`,
+                      "aria-valuemin": -100,
+                      "aria-valuemax": 100,
+                      "aria-valuenow": Math.round((pan / PAN_FULL) * 100),
+                      "aria-valuetext": panText(pan),
+                      title: `pan ${panText(pan)}: drag up and down (ctrl: fine) ✼ double-click: back to ${panText(i.pan)}`,
+                      onPointerDown: (e: ReactPointerEvent<HTMLElement>) => dragValue(e, pan, -PAN_FULL, PAN_FULL, KNOB_PX, setPan),
+                      onDoubleClick: (e: ReactMouseEvent) => (e.stopPropagation(), onDesk?.(i.index, { pan: i.pan })),
+                      onClick: (e: ReactMouseEvent) => e.stopPropagation(),
+                      onKeyDown: (e: ReactKeyboardEvent) => keyValue(e, pan, -PAN_FULL, PAN_FULL, 64, setPan, () => onDesk?.(i.index, { pan: i.pan })),
+                    }
+                  : { "aria-hidden": true, onClick: () => onOpen(i.index) })}
+              >
+                <i style={{ transform: `rotate(${Math.max(-1, Math.min(1, pan / PAN_FULL)) * 135}deg)` }} />
               </span>
-              <span className="body" aria-hidden="true" onClick={() => onOpen(i.index)}>
-                <span className="meter">{metered?.has(i.index) && <i data-meter={i.index} />}</span>
-                <span className="fader">
-                  <i style={{ bottom: `${Math.max(0, Math.min(1, i.volume / FADER_TOP)) * 100}%` }} />
+              <span className="body" onClick={() => onOpen(i.index)}>
+                <span className="meter" aria-hidden="true">{metered?.has(i.index) && <i data-meter={i.index} />}</span>
+                <span
+                  className={`fader${moved && moved.volume !== i.volume ? " changed" : ""}`}
+                  {...(turn
+                    ? {
+                        role: "slider",
+                        tabIndex: 0,
+                        "aria-label": `${i.name}'s fader`,
+                        "aria-valuemin": 0,
+                        "aria-valuemax": 125,
+                        "aria-valuenow": Math.round(volume * 100),
+                        "aria-valuetext": `${faderPct(volume)}, ${faderDb(volume)}`,
+                        title: `${faderPct(volume)} (${faderDb(volume)}): drag up and down (ctrl: fine) ✼ double-click: back to ${faderPct(i.volume)}`,
+                        onPointerDown: (e: ReactPointerEvent<HTMLElement>) => dragValue(e, volume, 0, FADER_TOP, FADER_PX, setVolume),
+                        onDoubleClick: (e: ReactMouseEvent) => (e.stopPropagation(), onDesk?.(i.index, { volume: i.volume })),
+                        onClick: (e: ReactMouseEvent) => e.stopPropagation(),
+                        onKeyDown: (e: ReactKeyboardEvent) => keyValue(e, volume, 0, FADER_TOP, 0.01, setVolume, () => onDesk?.(i.index, { volume: i.volume })),
+                      }
+                    : { "aria-hidden": true })}
+                >
+                  <i style={{ bottom: `${Math.max(0, Math.min(1, volume / FADER_TOP)) * 100}%` }} />
                 </span>
               </span>
               <span className="foot" aria-hidden="true" title={link ? (link.kind === "to" ? "the insert opened sends here" : "sends into the insert opened") : undefined}>

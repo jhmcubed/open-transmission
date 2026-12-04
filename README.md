@@ -4,8 +4,8 @@
 
 Readers for FL Studio's `.flp` files already exist, for browsers and Node: dawparse, @xiaoxianthis/jsflp, ts-flp and
 FLTools among them. None of them plays one. Open transmission opens a released song's own project and plays the song
-through it. The arrangement is drawn from the `.flp` in time with the release. Every mixer insert can be soloed or
-muted, from the stem FL rendered for it, and opening one shows its plugin chain, its notes in a piano roll and, for a
+through it. The arrangement is drawn from the `.flp` in time with the release. Every mixer insert can be soloed,
+muted, turned up or down and panned, from the stem FL rendered for it, and opening one shows its plugin chain, its notes in a piano roll and, for a
 drum, one hit of it alone. The reader is ghillie's own, written for his projects and checked against every one of
 them. In ghillie's lore it's a transmission, declassified.
 
@@ -23,30 +23,44 @@ Firefox too); Safari and iOS haven't been tried yet.
 
 ## What it shows
 
-- **Laid out as FL is:** on a computer the page is one window, the playlist filling what the header and the mixer
-  leave, the mixer docked under it (drag its title bar to make it taller or shorter; the page keeps the height). On a
-  phone it's a page that scrolls: the playlist, the mixer's strips to swipe through, the insert opened under them.
+- **Laid out as FL is,** after ghillie's own FL layout: on a computer the page is one window of FL's windows, each
+  under a title bar: the playlist filling what the header and the mixer leave, the piano roll when an insert with
+  notes is open, and the mixer docked at the foot (drag its title bar to make it taller or shorter; the page keeps the
+  height). F5, F7 and F9, or the three buttons by the volume, show and hide the playlist, the piano roll and the mixer,
+  as in FL, and the page remembers which are hidden. On a phone it's a page that scrolls: the playlist, the mixer's
+  strips to swipe through, the insert opened under them.
 - **The arrangement,** across the top: FL's playlist as it's saved, a lane for each track under a ruler in bars and
   beats, and FL's scroll bar over it (drag it to move along, drag its ends to zoom, double-click for the whole song).
   A pattern clip shows its notes small inside it, an audio clip its insert's waveform and an automation clip its
-  name. The playhead follows the sound, and its counter keeps one width as it counts.
+  name. The playhead follows the sound, and its counter keeps one width as it counts. Click a clip's name to open the
+  insert its sound goes through: that insert's clips stay lit and the rest go faint. Double-click a clip to loop its
+  bars (again to stop).
 - **The mouse, as FL's:** the wheel scrolls the tracks up and down, ctrl-wheel (or a trackpad's pinch) zooms around
   the pointer, shift-wheel moves along the song, and the middle button drags the playlist both ways. On a phone, a
   swipe up or down scrolls the tracks.
-- **The mixer,** as FL draws it: a strip for every insert side by side in FL's order, the Master first, each with its
-  name and colour, a meter that moves with the music beside its fader where it was saved, its pan, a round switch
-  that mutes (ctrl-click or right-click: solo, as in FL) and S to solo. The wheel moves along the strips. With an
-  insert open, the strips it sends to have a lime ▲ at the foot and those sending into it a pink ▼ (sc for a
-  sidechain).
-- **An insert, opened** (click its strip): on the mixer's right, where FL keeps them, its ten slots in order (plugin,
+- **The mixer,** as FL's compact mixer draws it: a narrow strip for every insert side by side in FL's order, the
+  Master first, each tinted its colour with its number on top and its name written upward, a meter that moves with
+  the music, its pan knob and fader, a round switch that mutes (ctrl-click or right-click: solo, as in FL) and S to
+  solo. The wheel moves along the strips. With an insert open, the strips it sends to have a lime ▲ at the foot and
+  those sending into it a pink ▼ (sc for a sidechain).
+- **The faders and pan knobs work:** drag one up or down as in FL (ctrl or shift: fine), or focus it and use the
+  arrow keys; double-click puts it back where the project saved it. A moved fader or knob turns pink, and the stems
+  play. A fader moves its own stem by FL's own fader law (gain = value^2.832, so the top, 125%, is +5.5 dB), and its
+  meter with it; a bus's fader moves every stem under it. The stems were rendered with every fader where it was saved,
+  so the faders start there. A bus's effects aren't in the stems, so turning a bus down is a plain gain: a compressor
+  on it won't answer the change as it would in FL. A knob pans its stem (a bus's, every stem under it) on top of where
+  the project put it.
+- **An insert, opened** (click its strip, or a clip's name): on the mixer's left, where ghillie's FL keeps them, its ten slots in order (plugin,
   vendor, on or off, mix; the empty ones faint), where it sends and how much, the channels that play into it, and
   their notes in a piano roll under the arrangement. A drum channel has ▶ hit.
-- **What's heard:** the release, exactly as released, until anything is soloed or muted. Then the stems, every
-  insert's own, with a line saying so. Esc goes back to the release.
-- **The address keeps the place:** `/deja-vu?t=33.1&z=17-49&i=106&loop=33-40&solo=12,34&mute=5` is the playhead, the
-  bars in view, the insert opened, a loop, and what's soloed and muted. Any moment can be shared as a link.
-- **The keys:** space plays and pauses, the arrows seek, Page Up and Page Down zoom (as in FL), `l` loops the
-  selection in whole bars, `s` and `m` solo and mute the insert opened, and `?` lists the rest.
+- **What's heard:** the release, exactly as released, until anything is soloed, muted or moved. Then the stems,
+  every insert's own, with a line saying so. Esc goes back to the release, the faders and knobs too.
+- **The address keeps the place:** `/deja-vu?t=33.1&z=17-49&i=106&loop=33-40&solo=12,34&mute=5&fader=80:60&pan=80:-30`
+  is the playhead, the bars in view, the insert opened, a loop, what's soloed and muted, and the faders (FL's
+  percent) and knobs (percent left or right) moved. Any moment, and any mix, can be shared as a link.
+- **The keys:** space plays and pauses, the arrows seek, Page Up and Page Down zoom (as in FL), F5, F7 and F9 show
+  and hide FL's windows, `l` loops the selection in whole bars, `s` and `m` solo and mute the insert opened, and `?`
+  lists the rest.
 
 ## How it's built
 

@@ -149,6 +149,11 @@ class FakePlayer implements Player {
     this.heard = m ? "stems" : "release";
     this.subs.forEach((f) => f());
   }
+  /** every trim asked for, as [insert, gain, pan] lists */
+  trims: [number, number, number][][] = [];
+  setTrim(t: Map<number, { gain: number; pan: number }>) {
+    this.trims.push([...t].map(([i, v]) => [i, v.gain, v.pan]));
+  }
   warmed = 0;
   warm() {
     this.warmed++;
@@ -285,6 +290,65 @@ describe("playing", () => {
       render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} player={again} />);
       expect(screen.getByRole("slider", { name: /volume/ })).toHaveValue("-12");
       expect(again.volume).toBeCloseTo(10 ** (-12 / 20), 6);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("moves a fader and a knob as FL's: the stems play, trimmed against the project; double-click and Esc put them back", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    const clock = clockOf(tx.song);
+    const player = new FakePlayer();
+    const places: Place[] = [];
+    render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} onPlace={(p) => places.push(p)} player={player} />);
+    const bass = tx.song.inserts.find((i) => i.index === 4)!;
+    const fader = screen.getByRole("slider", { name: "bass's fader" });
+    expect(fader).toHaveAttribute("aria-valuenow", String(Math.round(bass.volume * 100)));
+    Object.assign(fader, { setPointerCapture() {} }); // (jsdom has none)
+    // dragged 48 px down: 40% of the way (the whole 125% is 120 px)
+    fireEvent.pointerDown(fader, { button: 0, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(fader, { clientY: 148, pointerId: 1 });
+    fireEvent.pointerUp(fader, { clientY: 148, pointerId: 1 });
+    const v = Math.max(0, bass.volume - 0.5);
+    expect(Number(fader.getAttribute("aria-valuenow"))).toBe(Math.round(v * 100));
+    expect(player.mixes.at(-1)).toEqual([2, 3, 4, 5]); // every stem, the bass's lower
+    const [ins, gain, pan] = player.trims.at(-1)![0];
+    expect([ins, pan]).toEqual([4, 0]);
+    expect(gain).toBeCloseTo(Math.pow(Math.round(v * 1000) / 1000 / bass.volume, 2.832), 6);
+    expect(document.querySelector(".heard")).toHaveTextContent("the stems: moved bass");
+    expect(document.querySelector('.mixer li[data-index="4"]')).toHaveClass("moved");
+    expect(screen.queryByRole("slider", { name: "drums's fader" })).toBeInTheDocument(); // a bus: its stems under it
+    // the knob, from the keys; then the fader back where it was saved
+    fireEvent.keyDown(screen.getByRole("slider", { name: "bass's pan" }), { key: "PageUp" });
+    expect(player.trims.at(-1)![0][2]).toBeCloseTo(0.1, 6);
+    await act(() => new Promise<void>((r) => setTimeout(r, 0)));
+    expect(places.at(-1)!.desk?.get(4)).toEqual({ volume: Math.round(v * 1000) / 1000, pan: 640 });
+    fireEvent.doubleClick(fader);
+    expect(Number(fader.getAttribute("aria-valuenow"))).toBe(Math.round(bass.volume * 100));
+    expect(player.trims.at(-1)!.map(([i, g]) => [i, g])).toEqual([[4, 1]]); // (the knob's still turned)
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(player.trims.at(-1)).toEqual([]);
+    expect(player.mixes.at(-1)).toBeNull(); // the release again
+  });
+
+  it("shows and hides FL's windows with F5, F7 and F9, and keeps them so", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    const clock = clockOf(tx.song);
+    try {
+      const view = render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "?i=2")} player={new FakePlayer()} />);
+      expect(document.querySelector(".arrangement")).toBeInTheDocument();
+      expect(document.querySelector(".roll")).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: "F9" });
+      expect(document.querySelector(".mixer")).toBeNull();
+      fireEvent.keyDown(window, { key: "F7" });
+      expect(document.querySelector(".roll")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "mixer" }));
+      expect(document.querySelector(".mixer")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "piano roll" })).toHaveAttribute("aria-pressed", "false");
+      view.unmount();
+      render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "?i=2")} player={new FakePlayer()} />);
+      expect(document.querySelector(".roll")).toBeNull();
+      expect(document.querySelector(".mixer")).toBeInTheDocument();
     } finally {
       localStorage.clear();
     }

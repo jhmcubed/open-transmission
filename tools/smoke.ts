@@ -66,6 +66,18 @@ try {
   await b.js(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
   await b.until(`!location.search.includes("solo=")`, 3000).catch(() => {});
   check(await b.js(`window.transmission.engine.heard === "release" && document.querySelector('.heard').textContent.startsWith("the release, as released") && !location.search.includes("solo=")`), "Esc: the release again");
+  // the bass's fader pulled down from the keys and its knob turned: the stems, the bass's quieter and to the left
+  await b.js(`(() => { const f = document.querySelector('[aria-label="bass\\'s fader"]'); f.focus(); for (let k = 0; k < 2; k++) f.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true })); })()`);
+  await b.js(`(() => { const k = document.querySelector('[aria-label="bass\\'s pan"]'); k.focus(); k.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true })); })()`);
+  await b.until(`window.transmission.engine.heard === "stems" && location.search.includes("fader=4:")`, 5000).catch(() => {});
+  const moved = `(() => {
+    const e = window.transmission.engine, t = e.tracks.findIndex((x) => x.insert === 4), g = e.graph;
+    return [e.heard, +g.levels[t].toFixed(3), g.levels[t + 1], +g.pan[t].pan.value.toFixed(3), /fader=4:[\\d.]+/.exec(location.search)?.[0], /pan=4:-?\\d+/.exec(location.search)?.[0]].join(" ");
+  })()`;
+  const got = await b.js<string>(moved);
+  check(/^stems 0\.\d+ 1 -0\.1 fader=4:\d+(\.\d)? pan=4:-10$/.test(got), `a fader and a knob moved: the stems, that stem's gain and pan, kept in the address (${got})`);
+  await b.js(`document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+  await b.until(`window.transmission.engine.heard === "release"`, 3000).catch(() => {});
   // a drum channel's hit, from the insert it plays into
   await b.js(`[...document.querySelectorAll('.mixer .ins')].find((e) => e.textContent.startsWith('2 kick')).click()`);
   await b.until(`!!document.querySelector('[aria-label="play kick\\'s hit"]')`, 3000).catch(() => {});

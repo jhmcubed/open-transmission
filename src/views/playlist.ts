@@ -5,9 +5,10 @@ import type { Timeline } from "@jhmcubed/timeline/store";
  * FL's mouse on a timeline's scrolling box (the playlist, the piano roll): the wheel scrolls the tracks up and down,
  * ctrl-wheel (a trackpad's pinch too) zooms around the pointer, shift-wheel (or a sideways swipe) moves along the song,
  * and the middle button drags the view both ways at once. The timeline package's own wheel zooms, as Debrief wants:
- * it's stopped here, on the way down, before it reaches the package's canvas.
+ * it's stopped here, on the way down, before it reaches the package's canvas. `shown`: whether the box is on the page
+ * (it's found again each time it comes back).
  */
-export function useFlMouse(ref: RefObject<HTMLElement | null>, tl: Timeline): void {
+export function useFlMouse(ref: RefObject<HTMLElement | null>, tl: Timeline, shown = true): void {
   useEffect(() => {
     const box = ref.current;
     if (!box) return;
@@ -82,5 +83,5 @@ export function useFlMouse(ref: RefObject<HTMLElement | null>, tl: Timeline): vo
       box.removeEventListener("mousedown", mouse, { capture: true });
       box.removeEventListener("auxclick", mouse, { capture: true });
     };
-  }, [ref, tl]);
+  }, [ref, tl, shown]); // (shown: the box comes and goes, F5 and F7, an insert opened)
 }

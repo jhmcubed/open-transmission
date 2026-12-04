@@ -3,7 +3,7 @@
 import type { Lane, LaneView } from "@jhmcubed/timeline/lanes";
 import { clipName, keyName, rgb, seconds, type Clock, type PlacedNote } from "../transmission/model";
 import { peakRange, type Peaks } from "../transmission/load";
-import type { Song, SongChannel } from "../transmission/types";
+import type { Song, SongChannel, SongClip, SongPattern } from "../transmission/types";
 
 export const TRACK_HEIGHT = 30;
 const HEAD = 12; // a clip's header strip, where its name is
@@ -25,12 +25,57 @@ interface Drawn {
   muted: boolean;
   color: [number, number, number];
   insert: number | null; // an audio clip's insert, for its waveform
+  inserts: number[]; // the inserts its sound goes through, the most played first
   notes: number[] | null; // a pattern clip's notes in view: [t, length, key] flat, ticks from the stretch's start
   keys: [number, number];
 }
 
-/** A lane for every playlist track the stretch shows, top to bottom. */
-export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource): Lane[] {
+/** The inserts a clip's sound goes into: an audio clip's channel's, a pattern clip's channels' (the one with the most
+ *  notes in it first). An automation clip's: none. */
+export function clipInserts(c: SongClip, chans: Map<number, SongChannel>, pats: Map<number, SongPattern>): number[] {
+  if (c.pattern === undefined) {
+    const ch = c.channel !== undefined ? chans.get(c.channel) : undefined;
+    return ch && ch.kind !== "automation" ? [ch.insert] : [];
+  }
+  const p = pats.get(c.pattern), count = new Map<number, number>();
+  const a = c.start ?? 0, b = c.end ?? Infinity;
+  for (let k = 0; p && k < p.notes.length; k += 5) {
+    if (p.notes[k] < a || p.notes[k] >= b) continue;
+    const ch = chans.get(p.notes[k + 4]);
+    if (ch && ch.kind !== "automation") count.set(ch.insert, (count.get(ch.insert) ?? 0) + 1);
+  }
+  return [...count].sort((x, y) => y[1] - x[1] || x[0] - y[0]).map(([i]) => i);
+}
+
+/** A playlist track's clips in the stretch, as ticks from its start, for finding the one under the pointer. */
+export interface PlacedClip {
+  t: number;
+  length: number;
+  name: string;
+  inserts: number[];
+}
+
+export function placedClips(song: Song): Map<number, PlacedClip[]> {
+  const chans = new Map(song.channels.map((c) => [c.index, c]));
+  const pats = new Map(song.patterns.map((p) => [p.id, p]));
+  const out = new Map<number, PlacedClip[]>();
+  for (const c of song.clips) {
+    const d = { t: c.pos - song.stretch.start, length: c.length, name: clipName(song, c, chans).name, inserts: clipInserts(c, chans, pats) };
+    out.set(c.track, [...(out.get(c.track) ?? []), d]);
+  }
+  return out;
+}
+
+/** The clip on a track at a time (the last one drawn, on top, where they overlap). */
+export function clipAt(clips: PlacedClip[] | undefined, t: number): PlacedClip | null {
+  let hit: PlacedClip | null = null;
+  for (const c of clips ?? []) if (c.t <= t && t < c.t + c.length) hit = c;
+  return hit;
+}
+
+/** A lane for every playlist track the stretch shows, top to bottom. With `lit`, the clips whose sound goes through
+ *  none of those inserts are drawn faint (the insert opened, and those under it). */
+export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource, lit?: Set<number> | null): Lane[] {
   const chans = new Map(song.channels.map((c) => [c.index, c]));
   const pats = new Map(song.patterns.map((p) => [p.id, p]));
   const s0 = song.stretch.start;
@@ -57,6 +102,7 @@ export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource): Lane[
     const d: Drawn = {
       t: c.pos - s0, length: c.length, name, kind, muted: c.muted, color: color ?? FALLBACK, notes, keys,
       insert: kind === "audio" && ch ? ch.insert : null,
+      inserts: clipInserts(c, chans, pats),
     };
     byTrack.set(c.track, [...(byTrack.get(c.track) ?? []), d]);
   }
@@ -68,7 +114,7 @@ export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource): Lane[
       label: tr.on ? label : `${label} (off)`,
       height: TRACK_HEIGHT,
       swatch: rgb(tr.color) ?? undefined,
-      draw: (ctx, v) => drawClips(ctx, v, clips, clock, peaks),
+      draw: (ctx, v) => drawClips(ctx, v, clips, clock, peaks, lit),
       describe: (t) => {
         const here = clips.filter((c) => c.t <= t && t < c.t + c.length);
         return here.length ? here.map((c) => `${c.name}${c.muted ? " (muted)" : ""}`).join(", ") : null;
@@ -77,7 +123,7 @@ export function trackLanes(song: Song, clock: Clock, peaks?: PeaksSource): Lane[
   });
 }
 
-function drawClips(ctx: CanvasRenderingContext2D, v: LaneView, clips: Drawn[], clock: Clock, peaks?: PeaksSource) {
+function drawClips(ctx: CanvasRenderingContext2D, v: LaneView, clips: Drawn[], clock: Clock, peaks?: PeaksSource, lit?: Set<number> | null) {
   const h = v.h;
   ctx.font = SMALL;
   ctx.textBaseline = "middle";
@@ -88,7 +134,8 @@ function drawClips(ctx: CanvasRenderingContext2D, v: LaneView, clips: Drawn[], c
     const [r, g, b] = c.color;
     // a clip wide enough for its name has a header strip, as FL draws one; what's in it sits underneath
     const head = w > 34 ? HEAD : 0, top = 1 + head, room = h - 2 - head;
-    ctx.globalAlpha = c.muted ? 0.32 : 1;
+    const faint = !!lit && !c.inserts.some((i) => lit.has(i));
+    ctx.globalAlpha = (c.muted ? 0.32 : 1) * (faint ? 0.22 : 1);
     ctx.fillStyle = `rgba(${r},${g},${b},${c.kind === "automation" ? 0.16 : 0.3})`;
     ctx.fillRect(x0, 1, w, h - 2);
     ctx.fillStyle = `rgb(${r},${g},${b})`;

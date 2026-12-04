@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createTimeline } from "@jhmcubed/timeline/store";
 import { Timeline } from "@jhmcubed/timeline/Timeline";
 import { useTimelineKeys, type KeyMap } from "@jhmcubed/timeline/keys";
@@ -6,11 +6,11 @@ import type { Lane } from "@jhmcubed/timeline/lanes";
 import { barsBeats, clockOf, counter, grid, mixerParents, notesOf, readout, rgb } from "../transmission/model";
 import { readPeaks, type Peaks, type Transmission as Tx } from "../transmission/load";
 import { Engine, type EngineState, type Heard, type Player } from "../audio/engine";
-import { isRelease, NO_MIX, sounding, toggle as toggleMix, withStems, type Mix } from "../audio/mix";
+import { isRelease, NO_MIX, setDesk as deskWith, sounding, toggle as toggleMix, trims, withStems, type Desk, type Mix } from "../audio/mix";
 import { drive, type Driver } from "../audio/drive";
 import { loadMeters, type Meters } from "../audio/meters";
 import type { Place } from "../url";
-import { pianoRollLane, trackLanes, type PeaksSource } from "./lanes";
+import { clipAt, pianoRollLane, placedClips, trackLanes, type PeaksSource } from "./lanes";
 import { Mixer } from "./Mixer";
 import { Insert } from "./Insert";
 import { Overview } from "./Overview";
@@ -19,6 +19,9 @@ import { useFlMouse } from "./playlist";
 const VOLUME = "open-transmission.volume"; // the listener's volume, kept between visits (dB against the release)
 const DESK = "open-transmission.mixer"; // the mixer's height, as dragged, kept between visits (px)
 const DESK_MIN = 150;
+const PANES = "open-transmission.panes"; // the windows hidden (F5, F7, F9), kept between visits
+type Pane = "playlist" | "roll" | "mixer";
+const CLIP_HEAD = 14; // px: a clip's name strip, where a click opens its insert (lanes.ts draws it 12 px under a 1 px edge)
 const STEMS_ARE = "each insert as it leaves its own fader, without the buses, the pre-master and the master chain; a limiter here keeps their sum from clipping";
 
 /** The mixer's height kept from the last visit (px), or null: the stylesheet's, by the window's height. */
@@ -28,6 +31,16 @@ function keptDesk(): number | null {
     return v >= DESK_MIN && v <= 4000 ? v : null;
   } catch {
     return null;
+  }
+}
+
+/** The windows hidden at the last visit. */
+function keptPanes(): Set<Pane> {
+  try {
+    const v = JSON.parse(localStorage.getItem(PANES) ?? "[]");
+    return new Set((Array.isArray(v) ? v : []).filter((p): p is Pane => p === "playlist" || p === "roll" || p === "mixer"));
+  } catch {
+    return new Set();
   }
 }
 
@@ -53,17 +66,25 @@ const KEYS: [string, string][] = [
   ["middle-drag", "move the playlist both ways"],
   ["the bar on top", "drag it to move along, its ends to zoom"],
   ["click, drag", "move the playhead; shift-drag selects"],
+  ["a clip's name", "click: open the insert it plays through (its clips stay lit, the rest go faint)"],
+  ["double-click a clip", "loop its bars (again: stop looping)"],
   ["the mixer", "click a strip to open it; the round switch mutes (ctrl- or right-click: solo); drag its title to resize"],
+  ["a fader, a knob", "drag up and down (ctrl: fine); double-click: back where it was saved"],
+  ["F5 F7 F9", "show or hide the playlist, the piano roll, the mixer"],
   ["l", "loop the selection, in whole bars (again: stop looping)"],
   ["s m", "solo, mute the insert opened (the stems play while anything is)"],
-  ["Esc", "back to the release; again: close the insert"],
+  ["Esc", "back to the release (faders too); again: close the insert"],
   ["?", "these keys"],
 ];
 
-/** What's soloed and muted, said plainly: "soloed kick, snare; muted vox". */
-function mixText(m: Mix, names: Map<number, string>): string {
-  const list = (l: number[]) => l.map((i) => names.get(i) ?? `insert ${i}`).join(", ");
-  return [m.solo.length ? `soloed ${list(m.solo)}` : "", m.mute.length ? `muted ${list(m.mute)}` : ""].filter(Boolean).join("; ");
+/** What's soloed, muted and moved, said plainly: "soloed kick, snare; muted vox; moved bass". */
+function mixText(m: Mix, desk: Desk, names: Map<number, string>): string {
+  const list = (l: number[]) => {
+    const n = l.map((i) => names.get(i) ?? `insert ${i}`);
+    return n.length > 4 ? `${n.slice(0, 4).join(", ")} and ${n.length - 4} more` : n.join(", ");
+  };
+  const moved = [...desk.keys()].sort((a, b) => a - b);
+  return [m.solo.length ? `soloed ${list(m.solo)}` : "", m.mute.length ? `muted ${list(m.mute)}` : "", moved.length ? `moved ${list(moved)}` : ""].filter(Boolean).join("; ");
 }
 
 /** A transmission: the arrangement across the page, the mixer and the insert opened under it, and the release (or the
@@ -109,7 +130,29 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
     const m = initial.mix ?? NO_MIX;
     return { solo: m.solo.filter((i) => mixable.has(i)), mute: m.mute.filter((i) => mixable.has(i)) };
   });
-  const soundingSet = useMemo(() => sounding(stems, mix, parents), [stems, mix, parents]);
+  // the faders and knobs moved: each stem's gain and pan against how it was rendered (the stems play once one's moved)
+  const saved = useMemo(() => song.inserts.map((i) => ({ index: i.index, volume: i.volume, pan: i.pan })), [song]);
+  const [desk, setDesk] = useState<Desk>(() => {
+    let d: Desk = new Map();
+    for (const [i, v] of initial.desk ?? []) {
+      const o = saved.find((s) => s.index === i);
+      if (o && mixable.has(i)) d = deskWith(d, o, { volume: Number.isNaN(v.volume) ? o.volume : v.volume, pan: Number.isNaN(v.pan) ? o.pan : v.pan });
+    }
+    return d;
+  });
+  const onDesk = useCallback(
+    (insert: number, to: { volume?: number; pan?: number } | null) => {
+      const o = saved.find((s) => s.index === insert);
+      if (o) setDesk((d) => deskWith(d, o, to));
+    },
+    [saved],
+  );
+  const trim = useMemo(() => trims(stems, desk, saved, parents), [stems, desk, saved, parents]);
+  const trimRef = useRef(trim);
+  trimRef.current = trim;
+  useEffect(() => engine.setTrim(trim), [engine, trim]);
+  const changed = !isRelease(mix) || desk.size > 0;
+  const soundingSet = useMemo(() => sounding(stems, mix, parents) ?? (trim.size ? new Set(stems) : null), [stems, mix, parents, trim]);
   const quiet = useMemo(() => {
     if (!soundingSet) return null;
     const heardThrough = withStems([...soundingSet], parents);
@@ -196,7 +239,10 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
         const s = tl.get();
         const sec = s.t * tick;
         for (const b of bars) {
-          const v = s.playing && !quietRef.current?.has(b.insert) ? Math.round((m.level(b.insert, sec) ?? 0) * 100) / 100 : 0;
+          // (a fader moved moves its meter: the levels are −60 dBFS to 0 as 0 to 1)
+          const lv = m.level(b.insert, sec) ?? 0, g = trimRef.current.get(b.insert)?.gain ?? 1;
+          const at = lv > 0 && g !== 1 ? Math.max(0, Math.min(1, lv + (20 * Math.log10(Math.max(1e-6, g))) / 60)) : lv;
+          const v = s.playing && !quietRef.current?.has(b.insert) ? Math.round(at * 100) / 100 : 0;
           if (v !== b.v) b.el.style.transform = `scaleY(${(b.v = v)})`;
         }
       };
@@ -255,7 +301,24 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       },
     };
   }, [files, manifest.sampleRate, tx.base]);
-  const lanes = useMemo(() => trackLanes(song, clock, peaks), [song, clock, peaks, peaksDrawn]);
+  // the insert opened lights the clips whose sound goes through it (or through an insert under it)
+  const lit = useMemo(() => {
+    if (open == null) return null;
+    const out = new Set<number>();
+    for (const i of song.inserts) {
+      const seen = new Set<number>();
+      for (let n: number | null | undefined = i.index; n != null && !seen.has(n); n = parents.get(n)) {
+        seen.add(n);
+        if (n === open) {
+          out.add(i.index);
+          break;
+        }
+      }
+    }
+    return out;
+  }, [song, parents, open]);
+  const lanes = useMemo(() => trackLanes(song, clock, peaks, lit), [song, clock, peaks, peaksDrawn, lit]);
+  const clipsOn = useMemo(() => placedClips(song), [song]);
 
   const roll = useMemo<Lane[]>(() => {
     const ins = song.inserts.find((i) => i.index === open);
@@ -274,6 +337,21 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   const format = useCallback((t: number) => barsBeats(clock, t), [clock]);
   const title = useCallback((t: number) => readout(clock, t), [clock]);
   const gridOf = useCallback((raw: number) => grid(clock, raw), [clock]);
+
+  // FL's windows: F5 the playlist, F7 the piano roll, F9 the mixer, each shown or hidden (and kept so)
+  const [hidden, setHidden] = useState<Set<Pane>>(keptPanes);
+  const togglePane = useCallback((p: Pane) => {
+    setHidden((h) => {
+      const next = new Set(h);
+      if (!next.delete(p)) next.add(p);
+      try {
+        localStorage.setItem(PANES, JSON.stringify([...next]));
+      } catch {
+        // (storage refused: it lasts this visit)
+      }
+      return next;
+    });
+  }, []);
 
   const keys = useMemo<KeyMap>(() => {
     const step = (dir: number) => (e: KeyboardEvent) => {
@@ -294,10 +372,18 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
       l: toggleLoop,
       s: () => open != null && mixable.has(open) && onMix("solo", open),
       m: () => open != null && mixable.has(open) && onMix("mute", open),
-      Escape: () => (help ? setHelp(false) : !isRelease(mix) ? setMix(NO_MIX) : setOpen(null)),
+      Escape: () => {
+        if (help) return setHelp(false);
+        if (!changed) return setOpen(null);
+        setMix(NO_MIX);
+        setDesk(new Map());
+      },
+      F5: () => togglePane("playlist"),
+      F7: () => togglePane("roll"),
+      F9: () => togglePane("mixer"),
       "?": () => setHelp((h) => !h),
     };
-  }, [tl, clock, help, toggle, toggleLoop, open, mixable, onMix, mix]);
+  }, [tl, clock, help, toggle, toggleLoop, open, mixable, onMix, changed, togglePane]);
   useTimelineKeys(tl, keys);
 
   // the playhead's place, written into its box (no render), and the address kept with it
@@ -308,11 +394,24 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   loopRef.current = loop;
   const mixRef = useRef(mix);
   mixRef.current = mix;
+  const deskRef = useRef(desk);
+  deskRef.current = desk;
+  // (only what was moved goes in the address: a fader set back, with its knob still turned, is left out)
+  const shareable = useCallback(
+    (d: Desk): Desk =>
+      new Map(
+        [...d].map(([i, v]) => {
+          const o = saved.find((x) => x.index === i);
+          return [i, { volume: o && Math.abs(v.volume - o.volume) < 1e-4 ? NaN : v.volume, pan: o && v.pan === o.pan ? NaN : v.pan }];
+        }),
+      ),
+    [saved],
+  );
   const place = useCallback((): Place => {
     const s = tl.get();
     const whole = s.from <= 0 && s.to >= clock.length;
-    return { route: tx.route, t: Math.round(s.t), view: whole ? null : [s.from, s.to], insert: openRef.current, loop: loopRef.current, mix: mixRef.current };
-  }, [tl, clock, tx.route]);
+    return { route: tx.route, t: Math.round(s.t), view: whole ? null : [s.from, s.to], insert: openRef.current, loop: loopRef.current, mix: mixRef.current, desk: shareable(deskRef.current) };
+  }, [tl, clock, tx.route, shareable]);
   useEffect(() => {
     let last = "";
     const write = () => {
@@ -328,13 +427,56 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   }, [tl, clock, onPlace, place]);
   useEffect(() => {
     onPlace?.(place());
-  }, [open, loop, mix, onPlace, place]);
+  }, [open, loop, mix, desk, onPlace, place]);
+
+  // FL's mouse on the playlist and the piano roll (and the clips: a click on one's name opens its insert, a
+  // double-click loops its bars)
+  const pressed = useRef<{ x: number; y: number } | null>(null);
+  const clipUnder = useCallback(
+    (e: { clientX: number; clientY: number }) => {
+      const box = arrangement.current;
+      if (!box) return null;
+      for (const el of box.querySelectorAll<HTMLCanvasElement>(".tl-lane")) {
+        const r = el.getBoundingClientRect();
+        if (e.clientY < r.top || e.clientY >= r.bottom || e.clientX < r.left || e.clientX >= r.right) continue;
+        const track = Number(/^track-(\d+)$/.exec(el.dataset.lane ?? "")?.[1] ?? NaN);
+        const { from, to } = tl.get();
+        const c = clipAt(clipsOn.get(track), from + ((e.clientX - r.left) / Math.max(1, r.width)) * (to - from));
+        return c ? { clip: c, head: e.clientY - r.top <= CLIP_HEAD } : null;
+      }
+      return null;
+    },
+    [tl, clipsOn],
+  );
+  const onClipDown = useCallback((e: ReactPointerEvent) => void (pressed.current = e.button === 0 ? { x: e.clientX, y: e.clientY } : null), []);
+  const onClipClick = useCallback(
+    (e: ReactMouseEvent) => {
+      const p = pressed.current;
+      if (!p || e.shiftKey || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) return; // (a drag, a selection)
+      const hit = clipUnder(e);
+      const to = hit?.head ? hit.clip.inserts.find((i) => song.inserts.some((x) => x.index === i)) : undefined;
+      if (to != null) setOpen(to);
+    },
+    [clipUnder, song],
+  );
+  const onClipDouble = useCallback(
+    (e: ReactMouseEvent) => {
+      const hit = clipUnder(e);
+      if (!hit) return;
+      const bar = clock.barTicks, c = hit.clip;
+      const a = Math.max(0, Math.floor(c.t / bar) * bar), b = Math.min(clock.length, Math.max(a + bar, Math.ceil((c.t + c.length) / bar) * bar));
+      if (loop && loop[0] === a && loop[1] === b) return setLoop(null);
+      setLoop([a, b]);
+      tl.seek(a);
+    },
+    [clipUnder, clock, loop, tl],
+  );
 
   // FL's mouse on the playlist and the piano roll
   const arrangement = useRef<HTMLElement>(null);
   const rollBox = useRef<HTMLElement>(null);
-  useFlMouse(arrangement, tl);
-  useFlMouse(rollBox, tl);
+  useFlMouse(arrangement, tl, !hidden.has("playlist"));
+  useFlMouse(rollBox, tl, roll.length > 0 && !hidden.has("roll"));
 
   // the mixer's height: its title bar dragged, as an FL window's edge, written without a render and kept
   const page = useRef<HTMLElement>(null);
@@ -368,7 +510,7 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
   const stemCount = useMemo(() => song.inserts.filter((i) => i.stem).length, [song]);
 
   return (
-    <main className="tx" ref={page} style={desk0 ? ({ "--desk": `${desk0}px` } as CSSProperties) : undefined}>
+    <main className={`tx${hidden.has("playlist") ? " no-playlist" : ""}`} ref={page} style={desk0 ? ({ "--desk": `${desk0}px` } as CSSProperties) : undefined}>
       <header className="tx-head">
         <h1>
           <a href="/">open transmission</a> ✼ {manifest.title}
@@ -401,6 +543,14 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
             />{" "}
             <span ref={volumeShown}>{volumeText(volume0)}</span>
           </label>
+          <span className="dim">✼</span>
+          <span className="panes" role="group" aria-label="FL's windows">
+            {([["playlist", "playlist", "F5"], ["roll", "piano roll", "F7"], ["mixer", "mixer", "F9"]] as const).map(([p, name, key]) => (
+              <button key={p} type="button" aria-pressed={!hidden.has(p)} title={`${hidden.has(p) ? "show" : "hide"} the ${name} (${key})`} onClick={() => togglePane(p)}>
+                {name}
+              </button>
+            ))}
+          </span>
           <span className="dim">✼ press ? for the keys</span>
         </p>
         <p className={`heard ${heard}`} aria-live="polite">
@@ -412,11 +562,11 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
             )
           ) : heard === "stems" ? (
             <>
-              <span>the stems{!isRelease(mix) && `: ${mixText(mix, names)}`}</span> <span className="dim">✼ {STEMS_ARE}</span>
+              <span>the stems{changed && `: ${mixText(mix, desk, names)}`}</span> <span className="dim">✼ {STEMS_ARE}</span>
               <span className="dim" ref={limitShown} /> <span className="dim">✼ Esc: the release</span>
             </>
           ) : (
-            <span className="dim">the release, as released ✼ S or M in the mixer plays the stems</span>
+            <span className="dim">the release, as released ✼ S, M, a fader or a knob in the mixer plays the stems</span>
           )}
         </p>
       </header>
@@ -430,29 +580,50 @@ export function TransmissionView({ tx, initial, onPlace, player }: { tx: Tx; ini
           ))}
         </dl>
       )}
-      <section className="arrangement" aria-label="the arrangement" ref={arrangement}>
-        <Overview tl={tl} />
-        <Timeline tl={tl} lanes={lanes} format={format} title={title} grid={gridOf} label="the playlist" />
-      </section>
-      {roll.length > 0 && (
-        <section className="roll" aria-label="the piano roll" ref={rollBox}>
-          <Timeline tl={tl} lanes={roll} format={format} title={title} grid={gridOf} label="the piano roll" />
-        </section>
+      {!hidden.has("playlist") && (
+        <>
+          <div className="pane-bar">
+            <span>the playlist</span>
+            <span className="dim">
+              ✼ {song.arrangement ?? "the arrangement"} ✼ {song.tracks.length} tracks<span className="hint"> ✼ click a clip's name: its insert ✼ double-click a clip: loop it</span>
+            </span>
+          </div>
+          <section className="arrangement" aria-label="the arrangement" ref={arrangement} onPointerDown={onClipDown} onClick={onClipClick} onDoubleClick={onClipDouble}>
+            <Overview tl={tl} />
+            <Timeline tl={tl} lanes={lanes} format={format} title={title} grid={gridOf} label="the playlist" />
+          </section>
+        </>
       )}
-      <div className="desk-bar" role="separator" aria-orientation="horizontal" aria-label="the mixer's edge: drag to make it taller or shorter" onPointerDown={resize}>
-        <span>the mixer</span>
-        <span className="dim">
-          ✼ {song.inserts.length} inserts, {stemCount} with a stem<span className="hint"> ✼ click a strip to open it ✼ the round switch mutes, S solos (ctrl-click the switch: solo)</span>
-        </span>
-      </div>
-      <div className="desk">
-        <Mixer song={song} open={open} onOpen={setOpen} metered={metered} mix={mix} mixable={mixable} quiet={quiet} onMix={onMix} onTouch={onTouch} />
-        {open != null ? (
-          <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} hits={hitChannels} onHit={onHit} />
-        ) : (
-          <p className="insert dim">open an insert to see its chain, what plays into it and its notes.</p>
-        )}
-      </div>
+      {roll.length > 0 && !hidden.has("roll") && (
+        <>
+          <div className="pane-bar">
+            <span>the piano roll</span>
+            <span className="dim">✼ {song.inserts.find((i) => i.index === open)?.name}</span>
+          </div>
+          <section className="roll" aria-label="the piano roll" ref={rollBox}>
+            <Timeline tl={tl} lanes={roll} format={format} title={title} grid={gridOf} label="the piano roll" />
+          </section>
+        </>
+      )}
+      {!hidden.has("mixer") && (
+        <>
+          <div className="desk-bar pane-bar" role="separator" aria-orientation="horizontal" aria-label="the mixer's edge: drag to make it taller or shorter" onPointerDown={resize}>
+            <span>the mixer</span>
+            <span className="dim">
+              ✼ {song.inserts.find((i) => i.index === open)?.name ?? "nothing opened"} ✼ {song.inserts.length} inserts, {stemCount} with a stem
+              <span className="hint"> ✼ the round switch mutes, S solos ✼ drag a fader or a knob; double-click it: as saved</span>
+            </span>
+          </div>
+          <div className="desk">
+            {open != null ? (
+              <Insert song={song} index={open} notes={noteCount} onClose={() => setOpen(null)} hits={hitChannels} onHit={onHit} moved={desk.get(open)} />
+            ) : (
+              <p className="insert dim">open an insert (click its strip, or a clip's name in the playlist) to see its chain, what plays into it and its notes.</p>
+            )}
+            <Mixer song={song} open={open} onOpen={setOpen} metered={metered} mix={mix} mixable={mixable} quiet={quiet} onMix={onMix} onTouch={onTouch} desk={desk} onDesk={onDesk} />
+          </div>
+        </>
+      )}
       <footer className="dim">
         {manifest.rights.split(".")[0]}. ✼ FL Studio is Image-Line's; this isn't affiliated with Image-Line. ✼{" "}
         <a href="https://github.com/jhmcubed/open-transmission">source</a> ✼ <a href="https://ghillie.wiki">ghillie.wiki</a>
