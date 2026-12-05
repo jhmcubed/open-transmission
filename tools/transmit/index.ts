@@ -52,6 +52,10 @@ export interface Config {
   codec?: Codec;
   rename?: Record<string, string>;
   kit?: string;
+  /** The stems-against-flat bar for a project that doesn't render the same twice (a random plugin, FL's own drift),
+   *  0.95 to 0.99; say why in minSumWhy. mud 2k25 in FL 24: two full renders agree 0.94, stems against one 0.98. */
+  minSum?: number;
+  minSumWhy?: string;
 }
 
 /** What transmit hands to ffmpeg, swappable so its tests run without it. */
@@ -83,6 +87,14 @@ const newest = (dir: string, test: (f: string) => boolean) => {
   return join(dir, all[all.length - 1]);
 };
 
+/** The sum check's bar: 0.99 unless the config lowers it, with its reason, no lower than 0.95. */
+function sumBar(cfg: Config): number {
+  if (cfg.minSum === undefined) return MIN_SUM_CORRELATION;
+  if (!(cfg.minSum >= 0.95 && cfg.minSum <= MIN_SUM_CORRELATION)) throw new Stop(`minSum ${cfg.minSum} is outside 0.95 to ${MIN_SUM_CORRELATION}`);
+  if (!cfg.minSumWhy) throw new Stop("minSum lowers the sum check: say why in minSumWhy");
+  return cfg.minSum;
+}
+
 /** Where everything comes from: the config, the song record, the newest stems and flat copy bounce.py made. */
 export function resolveConfig(cfg: Config) {
   const rec = cfg.record ? JSON.parse(readFileSync(cfg.record, "utf8")) : {};
@@ -99,7 +111,7 @@ export function resolveConfig(cfg: Config) {
   if (cfg.kit && !existsSync(join(cfg.kit, "manifest.json"))) throw new Stop("the kit folder named has no manifest.json: the drum kit hasn't rendered this project");
   return {
     route: cfg.route, title: (cfg.title ?? rec.title ?? cfg.route) as string, flp: flp!, release: release!, stems: stems!,
-    flat: flat!, bars: cfg.bars, codec: cfg.codec ?? "opus", rename: cfg.rename ?? {}, kit: cfg.kit, out: resolve(cfg.out ?? join("out", "transmissions", cfg.route)),
+    flat: flat!, bars: cfg.bars, codec: cfg.codec ?? "opus", rename: cfg.rename ?? {}, kit: cfg.kit, minSum: sumBar(cfg), out: resolve(cfg.out ?? join("out", "transmissions", cfg.route)),
   };
 }
 
@@ -236,9 +248,11 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
     const sm = mid(sum32);
     const at0 = correlationAt(sm, mid(flat.data), 0);
     const best = bestLag(sm, mid(flat.data), 64, 1);
-    if (best.lag !== 0 || at0 < MIN_SUM_CORRELATION)
+    const bar = (c as { minSum?: number }).minSum ?? MIN_SUM_CORRELATION;
+    if (best.lag !== 0 || at0 < bar)
       throw new Stop(`the stems don't add up to FL's flat copy: correlation ${at0.toFixed(5)} at lag 0, best at lag ${best.lag}`);
-    log(`3. the stems summed against FL's flat copy: correlation ${at0.toFixed(5)}, its peak at lag 0`);
+    log(`3. the stems summed against FL's flat copy: correlation ${at0.toFixed(5)}, its peak at lag 0` +
+      (bar < MIN_SUM_CORRELATION ? ` (the bar lowered to ${bar} by the config)` : ""));
 
     // 4. the release lined up
     const rel = readWav(c.release);
