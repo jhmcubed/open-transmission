@@ -9,7 +9,6 @@ a:hover, a:focus-visible { color: var(--teal); }
 button { font: inherit; color: inherit; }
 .dim { color: var(--dim); }
 
-.front { max-width: 40rem; margin: 18vh auto 0; padding: 0 1.25rem; }
 .front h1 { color: var(--lime); font-size: 1.5rem; font-weight: normal; margin: 0 0 1rem; }
 .front p { margin: 0.25rem 0; }
 .front .plain { margin-top: 0.75rem; }
@@ -230,3 +229,45 @@ footer { margin-top: 1rem; font-size: 12px; }
   .overview { height: 18px; }
   .arrangement .tl-corner, .arrangement .tl-ruler { top: 18px; }
 }
+
+/* the front page: what a transmission is, and one playing on the monitor */
+.front { max-width: 72rem; margin: 6vh auto 3rem; padding: 0 1.25rem; }
+.front-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1rem; }
+.front-head h1 { white-space: nowrap; }
+.front-head h1 { margin: 0; }
+.receiving { color: var(--pink); font-size: 12px; letter-spacing: 0.08em; }
+.receiving::before { content: "●"; margin-right: 0.45em; animation: receiving 1.4s steps(2, jump-none) infinite; }
+@keyframes receiving { 50% { opacity: 0.2; } }
+.front .front-lede { font-size: clamp(1.2rem, 2.6vw, 1.9rem); line-height: 1.25; color: #fff; margin: 1.1rem 0 0.3rem; max-width: 40ch; }
+.front .front-sub { color: var(--dim); margin: 0 0 1.4rem; }
+.monitor { border: 1px solid var(--rule); border-radius: 3px; background: #050505; box-shadow: 0 0 0 1px rgba(185, 255, 0, 0.05), 0 0 40px rgba(185, 255, 0, 0.04); }
+.monitor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--rule); background: #0b0b0b; font-size: 13px; }
+.tabs { display: inline-flex; gap: 4px; }
+.tabs button { background: none; border: 1px solid var(--rule); border-radius: 2px; color: var(--dim); padding: 0 0.6em; cursor: pointer; }
+.tabs button.on { color: #000; background: var(--lime); border-color: var(--lime); }
+.tabs button:hover:not(.on), .tabs button:focus-visible { color: var(--teal); border-color: var(--teal); outline: none; }
+.facts { font-size: 12px; margin-left: auto; }
+.monitor-wait { height: 420px; display: grid; place-items: center; color: var(--dim); }
+.monitor-live { display: flex; flex-direction: column; }
+.monitor-arrangement { max-height: 364px; overflow: hidden; padding: 0 0.4rem; }
+.monitor-arrangement .tl-label { font-size: 11px; line-height: 1; padding: 0 6px; }
+.monitor-arrangement .tl-overlay { cursor: pointer; }
+.monitor-strips { display: block; width: 100%; height: 120px; border-top: 1px solid var(--rule); background: #000; }
+.monitor-where { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; padding: 0.4rem 0.6rem; border-top: 1px solid var(--rule); font-size: 13px; }
+.monitor-where .where { font-variant-numeric: tabular-nums; }
+.listen { margin-left: auto; border: 1px solid var(--lime); border-radius: 3px; padding: 2px 10px; }
+.listen:hover, .listen:focus-visible { border-color: var(--teal); }
+.songs { margin: 1.2rem 0 0.4rem; }
+.songs li { margin: 0.15rem 0; }
+.declassified { list-style: none; padding: 0; margin: 1.6rem 0 1.2rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0.6rem 1.6rem; font-size: 13px; color: var(--dim); }
+.declassified b { display: block; font-weight: normal; color: var(--lime); }
+.declassified b::before { content: "✼ "; color: var(--pink); }
+.front .built { font-size: 12px; margin-top: 0.75rem; }
+@media (max-width: 760px) {
+  .front { margin-top: 1.25rem; }
+  .facts { margin-left: 0; }
+  .monitor-arrangement { max-height: 260px; }
+  .monitor-strips { height: 90px; }
+  .listen { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .receiving::before { animation: none; } }
