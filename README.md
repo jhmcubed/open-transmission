@@ -96,7 +96,10 @@ Firefox too); Safari and iOS haven't been tried yet.
   and colours, and the mixer: inserts, effect slots, routing and send levels.
 - **Making a transmission** ([`tools/transmit`](tools/transmit)). From a song's project, the stems FL rendered for it
   and its release, transmit makes the files the page plays. It checks each step before the next: the stems against
-  the project's inserts, their sum against FL's own render, and the release lined up within 10 ms. Then it sets fair
+  the project's inserts, their sum against FL's own render, and the release lined up within 10 ms. A release whose
+  buses change its sound too much for the whole of it to say where it sits (mud's: its stems, without the buses,
+  correlate with it at only 0.31) is lined up by its highs, whose match has to be at least twice as strong as any
+  other within a second, the drums' repeat a beat away included (mud's is 3.2 times). Then it sets fair
   levels, cuts every track into segments on bar lines and encodes them (Opus), and writes `song.json` (the
   arrangement, notes and mixer, with no paths and no plugin state) and `manifest.json`. Each stem's waveform is scaled
   to its own loudest point (the scale is in the file), so a quiet one, like déjà vu's outside ambience at −64 dBFS,

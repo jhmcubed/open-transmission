@@ -71,7 +71,7 @@ export default function App({ get = fetch }: { get?: typeof fetch }) {
         <ul className="list">
           {TRANSMISSIONS.map((t) => (
             <li key={t.route}>
-              <a href={`/${t.route}`}>{t.title}</a> <span className="dim">✼ released {t.released}</span>
+              <a href={`/${t.route}`}>{t.title}</a> <span className="dim">{t.feat && `✼ feat. ${t.feat} `}✼ released {t.released}</span>
             </li>
           ))}
         </ul>

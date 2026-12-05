@@ -5,7 +5,10 @@ import type { Manifest, Song } from "./types";
 export const MEDIA = "https://open-transmission-media.pages.dev";
 
 /** The transmissions there are, newest last: the index lists them. */
-export const TRANSMISSIONS: { route: string; title: string; released: string }[] = [{ route: "deja-vu", title: "déjà vu", released: "04/19/2024" }];
+export const TRANSMISSIONS: { route: string; title: string; feat?: string; released: string }[] = [
+  { route: "deja-vu", title: "déjà vu", released: "04/19/2024" },
+  { route: "mud", title: "mud", feat: "jace masters", released: "09/19/2025" },
+];
 
 /** Where the media is: its own site, or (on this computer only, for the smoke test and development) ?media=. */
 export function mediaBase(loc: { hostname: string; search: string }): string {

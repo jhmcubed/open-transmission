@@ -172,5 +172,7 @@ export interface Checks {
   sumLag: number; // where that correlation peaks (0, or transmit stops)
   releaseLag: number; // frames
   releaseCorrelation: number;
+  releaseBy?: "highs"; // lined up by its highs: its buses make it sound too unlike the stems for the whole sound to say
+  releaseStandout?: number; // then: how far the highs' match stood above any other within a second
   privacy: string[]; // problems found (none, or transmit stops)
 }

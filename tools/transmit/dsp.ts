@@ -131,6 +131,27 @@ export function findLag(a: Float32Array, b: Float32Array, maxLag: number): { lag
   return { lag: at - maxLag, correlation: correlationAt(a, b, at - maxLag) };
 }
 
+/** The signal's highs: its second difference, which keeps the hats' and the transients' edges and drops the lows and
+ *  mids, where a bus's saturation, compression and colour change the sound most. Where they sit in time it leaves. */
+export function highs(x: Float32Array): Float32Array {
+  const y = new Float32Array(x.length);
+  for (let i = 2; i < x.length; i++) y[i] = x[i] - 2 * x[i - 1] + x[i - 2];
+  return y;
+}
+
+/** Where b's highs best match a's in ±maxLag, and how far that match stands out: the cross-correlation's peak over the
+ *  best of every lag more than `apart` frames from it (a repeat of the music a beat or two away). For a release whose
+ *  buses make it sound too unlike the stems for the whole sound to say where it sits. */
+export function findLagByHighs(a: Float32Array, b: Float32Array, maxLag: number, apart: number): { lag: number; standout: number; next: number } {
+  const c = crossCorrelation(highs(a), highs(b), maxLag);
+  let at = 0;
+  for (let k = 1; k < c.length; k++) if (c[k] > c[at]) at = k;
+  let next = -1;
+  for (let k = 0; k < c.length; k++) if (Math.abs(k - at) > apart && (next < 0 || c[k] > c[next])) next = k;
+  const runner = next < 0 ? 0 : Math.max(0, c[next]);
+  return { lag: at - maxLag, standout: c[at] <= 0 ? 0 : runner > 0 ? c[at] / runner : Infinity, next: next - maxLag };
+}
+
 export interface SegmentPlan {
   index: number;
   bars: [number, number]; // the first and last bar it holds, counted from 1 as FL counts

@@ -88,6 +88,8 @@ describe("a transmission", () => {
     render(<App get={madeUpFetch(MEDIA)} />);
     expect(await screen.findByText("no transmission called nope.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "déjà vu" })).toHaveAttribute("href", "/deja-vu");
+    expect(screen.getByRole("link", { name: "mud" })).toHaveAttribute("href", "/mud");
+    expect(screen.getByText(/feat\. jace masters/)).toBeInTheDocument();
   });
 
   it("moves the playhead and the pointer without a React render", async () => {

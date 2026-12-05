@@ -19,7 +19,9 @@
 //   1. the project read into the Song (src/flp), for the stretch named;
 //   2. the stems' inserts against the Song's (bounce.py's stems.json), every stem as long as the stretch;
 //   3. the stems summed against FL's flat copy: correlation at least 0.99, its peak at lag 0;
-//   4. the release lined up with the stems by cross-correlation, within ±10 ms;
+//   4. the release lined up with the stems by cross-correlation, within ±10 ms (correlation at least 0.5; a release
+//      whose buses make it sound less like the stems than that is lined up by its highs, whose match has to stand out
+//      at least twice as strong as any other within a second, the drums' repeat a beat away included);
 //   5. the fair levels: the stems' sum under -1 dBTP, the release turned down to its loudness (turn-down only);
 //   6. segments on bar lines (silent ones left out, mono where it is), encoded one by one, named by their hash;
 //   7. peaks, the meters' envelopes, the calibration click, the drum hits, song.json and manifest.json;
@@ -32,7 +34,7 @@ import { barTicks, readProject } from "../../src/flp/project.ts";
 import { barsStretch, toSong } from "../../src/flp/song.ts";
 import { privacyProblems } from "../../src/transmission/privacy.ts";
 import type { Hit, Manifest, Segment, Song } from "../../src/transmission/types.ts";
-import { bestLag, correlationAt, cut, dbOf, envelope, findLag, isMono, mid, peak, peaksPyramid, planSegments, segmentBars, type SegmentPlan } from "./dsp.ts";
+import { bestLag, correlationAt, cut, dbOf, envelope, findLag, findLagByHighs, isMono, mid, peak, peaksPyramid, planSegments, segmentBars, type SegmentPlan } from "./dsp.ts";
 import { CODECS, encode as ffEncode, loudness as ffLoudness, type Codec, type Loudness } from "./encode.ts";
 import { readWav, writeWav } from "./wav.ts";
 
@@ -64,6 +66,9 @@ export const OVERLAP_S = 0.25;
 export const MAX_RELEASE_LAG_S = 0.01;
 export const SEARCH_S = 1; // how far either way the release's match is looked for
 export const MIN_SUM_CORRELATION = 0.99;
+export const MIN_RELEASE_CORRELATION = 0.5; // under it, the whole sound can't say where the release sits: its highs must
+export const MIN_HIGHS_STANDOUT = 2; // how far the highs' match has to stand above any other within the search (mud's: 3.2,
+// its runner-up the drums one beat on)
 export const TRUE_PEAK_CEILING = -1; // dBTP: the stems' sum, at the gain the page plays it
 export const CAL = { seconds: 0.25, clickAt: 4800 }; // the codec spike's calibration click, at the sources' rate
 export const ENV_FPS = 30;
@@ -172,7 +177,8 @@ export function privateStrings(c: { flp: string; release: string; stems: string;
     c.flp, dirname(c.flp), c.release, dirname(c.release), c.stems, c.flat, c.kit ?? "",
     ...pr.channels.flatMap((ch) => (ch.sample ? [ch.sample, dirname(ch.sample.replace(/\\/g, "/"))] : [])),
     ...pr.inserts.flatMap((i) => i.slots.flatMap((s) => (s.path ? [s.path] : []))),
-    ...Object.keys(c.rename ?? {}),
+    // (a rename that only changes the case, WHIP to whip, is for looks: the name isn't private)
+    ...Object.entries(c.rename ?? {}).filter(([from, to]) => from.toLowerCase() !== to.toLowerCase()).map(([from]) => from),
   ];
   return [...new Set(all.filter((s) => s && s.length >= 3 && s !== "."))];
 }
@@ -238,11 +244,22 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
     const rel = readWav(c.release);
     if (rel.sampleRate !== sr) throw new Stop(`the release is at ${rel.sampleRate} Hz, the stems at ${sr}`);
     const maxLag = Math.round(MAX_RELEASE_LAG_S * sr);
-    const lined = findLag(sm, mid(rel.data), Math.round(SEARCH_S * sr)); // the true match within a second, then within 10 ms
-    if (Math.abs(lined.lag) > maxLag || lined.correlation < 0.5)
-      throw new Stop(`the release doesn't line up with the stems within ±10 ms: it matches best ${lined.lag} frames (${((lined.lag / sr) * 1000).toFixed(1)} ms) late, correlation ${lined.correlation.toFixed(3)}`);
+    const rm = mid(rel.data), search = Math.round(SEARCH_S * sr);
+    const lined: { lag: number; correlation: number; by: "sound" | "highs"; standout?: number; next?: number } = { ...findLag(sm, rm, search), by: "sound" }; // the true match within a second
+    const ms = (lag: number) => `${lag} frames (${((lag / sr) * 1000).toFixed(1)} ms)`;
+    if (lined.correlation < MIN_RELEASE_CORRELATION) {
+      // its buses (mud's) change the sound too much for the whole of it to say: the highs, where they sit, still can
+      const h = findLagByHighs(sm, rm, search, maxLag);
+      if (h.standout < MIN_HIGHS_STANDOUT)
+        throw new Stop(`the release doesn't line up with the stems within ±10 ms: it matches best ${ms(lined.lag)} late, correlation ${lined.correlation.toFixed(3)}, ` +
+          `and its highs single out no match (the best, ${ms(h.lag)}, stands only ${h.standout.toFixed(1)} times above the next, ${ms(h.next)})`);
+      Object.assign(lined, { lag: h.lag, correlation: correlationAt(sm, rm, h.lag), by: "highs", standout: h.standout, next: h.next });
+    }
+    if (Math.abs(lined.lag) > maxLag)
+      throw new Stop(`the release doesn't line up with the stems within ±10 ms: it matches best ${ms(lined.lag)} late, correlation ${lined.correlation.toFixed(3)}`);
     const relAligned = cut(rel.data, lined.lag, lined.lag + N);
-    log(`4. the release sits ${lined.lag} frames (${((lined.lag / sr) * 1000).toFixed(2)} ms) after the stems, correlation ${lined.correlation.toFixed(3)}`);
+    log(`4. the release sits ${lined.lag} frames (${((lined.lag / sr) * 1000).toFixed(2)} ms) after the stems, correlation ${lined.correlation.toFixed(3)}` +
+      (lined.by === "highs" ? `: too unlike the stems (its buses) for the whole sound to say, so lined up by its highs, whose match stands ${lined.standout!.toFixed(1)} times above any other within a second (the next, ${ms(lined.next!)})` : ""));
 
     // 5. the fair levels: one gain for all the stems, one for the release, never turned up
     writeWav(join(tmp, "sum.wav"), sum32, sr);
@@ -311,7 +328,7 @@ export async function transmit(cfg: Config, tools: Partial<Tools> = {}): Promise
       env: { file: "env.bin", fps: ENV_FPS, inserts: stems.map((s) => s.insert) },
       calibration: { file: `cal.${codec.ext}`, sampleRate: sr, clickAt: CAL.clickAt },
       ...(hits.length ? { hits } : {}),
-      checks: { stemsMatchSong: true, sumCorrelation: at0, sumLag: best.lag, releaseLag: lined.lag, releaseCorrelation: lined.correlation, privacy: [] },
+      checks: { stemsMatchSong: true, sumCorrelation: at0, sumLag: best.lag, releaseLag: lined.lag, releaseCorrelation: lined.correlation, ...(lined.by === "highs" && { releaseBy: "highs" as const, releaseStandout: lined.standout }), privacy: [] },
     };
 
     // 8. privacy: the JSON read as text, then every file's bytes

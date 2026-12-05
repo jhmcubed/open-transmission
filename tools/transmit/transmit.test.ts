@@ -51,7 +51,7 @@ interface Made {
 }
 
 /** The song's files: its project, stems (with stems.json), the flat copy and the release. */
-function make(name: string, o: { drop?: number; flip?: number; lag?: number; releaseGain?: number; insertName?: string } = {}): Made {
+function make(name: string, o: { drop?: number; flip?: number; lag?: number; releaseGain?: number; insertName?: string; hum?: number; other?: boolean } = {}): Made {
   const dir = join(root, name);
   mkdirSync(join(dir, "stems"), { recursive: true });
   const notes = [];
@@ -70,6 +70,15 @@ function make(name: string, o: { drop?: number; flip?: number; lag?: number; rel
   });
   writeFileSync(join(dir, "song.flp"), flp);
   const s = stems();
+  // (a real song's hats vary; the made-up perc's noise repeats itself about a beat on (its generator's), so for a match
+  // by the highs the perc is clicks at irregular places instead)
+  if (o.hum) {
+    s[3].fill(0);
+    for (let k = 1; k <= 300; k++) {
+      const at = Math.floor(N * ((Math.sin(k * 12.9898) * 43758.5453) % 1 + 1) % N);
+      s[3][2 * at] = s[3][2 * at + 1] = 0.8;
+    }
+  }
   const listed = [];
   for (const k of [1, 2, 3]) {
     if (k === o.drop) continue;
@@ -83,6 +92,10 @@ function make(name: string, o: { drop?: number; flip?: number; lag?: number; rel
   const lag = o.lag ?? 100, g = o.releaseGain ?? 1;
   const rel = new Float32Array(2 * (N + lag + 2000));
   for (let i = 0; i < 2 * N; i++) rel[i + 2 * lag] = g * sum[i];
+  // a bus's weight in the lows: a 40 Hz hum loud enough that the whole sound no longer says where the release sits
+  if (o.hum) for (let i = 0; i < rel.length; i++) rel[i] += o.hum * Math.sin((2 * Math.PI * 40 * Math.floor(i / 2)) / SR);
+  // another song altogether: noise
+  if (o.other) for (let i = 0, r = 7; i < rel.length; i++) rel[i] = ((r = (r * 1103515245 + 12345) % 2 ** 31) / 2 ** 31 - 0.5) * 0.5;
   writeWav(join(dir, "release.wav"), rel, SR);
   return {
     dir, sum,
@@ -202,7 +215,8 @@ describe("transmit's signal work", () => {
   });
 });
 
-describe("transmit", () => {
+// (each test makes whole transmissions, some twice: seconds each, more on a busy machine)
+describe("transmit", { timeout: 60_000 }, () => {
   const good = make("good");
   let m: Manifest;
 
@@ -272,10 +286,21 @@ describe("transmit", () => {
     expect(dbOf(q.gains.stems) + q.levels.stemsTruePeak).toBeLessThan(-1);
   });
 
+  it("lines up a release whose buses change its sound too much for the whole of it to say, by its highs", async () => {
+    const bussed = make("bussed", { hum: 3 });
+    const b = await transmit(bussed.cfg, fake);
+    expect(b.release.lag).toBe(100);
+    expect(b.checks.releaseCorrelation).toBeLessThan(0.5);
+    expect(b.checks.releaseBy).toBe("highs");
+    expect(b.checks.releaseStandout).toBeGreaterThan(2);
+    expect(m.checks.releaseBy).toBeUndefined(); // (a release that sounds like its stems: by the whole sound, as ever)
+  });
+
   const stops: [string, Parameters<typeof make>[1], RegExp][] = [
     ["a stem is missing", { drop: 3 }, /no stem for inserts 3/],
     ["the stems don't add up to the flat copy", { flip: 2 }, /don't add up to FL's flat copy/],
     ["the release is out by more than 10 ms", { lag: 1000 }, /doesn't line up with the stems within ±10 ms: it matches best 1000 frames/],
+    ["the release is another song", { other: true }, /doesn't line up with the stems within ±10 ms: .*its highs single out no match/],
     ["a name would carry a path", { insertName: "D:\\bounces\\bass" }, /the privacy check failed/],
     ["a name is a street address", { insertName: "4410 Example Rd 12 14" }, /a street address/],
   ];
@@ -299,6 +324,10 @@ describe("transmit", () => {
     const text = walk(addr.cfg.out!).filter((f) => f.endsWith(".json")).map((f) => readFileSync(f, "utf8")).join();
     expect(text).toContain("outside ambience");
     expect(text).not.toMatch(/Example Rd/i);
+    // a rename that only changes the case is for looks: what it leaves isn't taken for a private name
+    const loud = make("lowercased", { insertName: "BASS" });
+    const l = await transmit({ ...loud.cfg, rename: { BASS: "bass" } }, fake);
+    expect(l.stems[0].name).toBe("bass");
   });
 
   it("takes each drum channel's hit from the kit, only where the kit's channels are this song's, and uploads them", async () => {
@@ -376,7 +405,7 @@ describe("transmit", () => {
   }, 60_000);
 });
 
-describe("upload's media folder", () => {
+describe("upload's media folder", { timeout: 60_000 }, () => {
   it("holds every transmission made, its headers and the rights, and refuses one that's wrong", async () => {
     const made = make("for-media");
     const tx = join(root, "transmissions");
