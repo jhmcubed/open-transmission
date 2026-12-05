@@ -4,7 +4,7 @@
 
 **[▶ Open it live: transmission.ghillie.wiki/deja-vu](https://transmission.ghillie.wiki/deja-vu)** · React 19 · TypeScript · Web Audio and AudioWorklet · canvas · 133 tests (Vitest, Testing Library) · CI tests the built site in headless Chrome before it deploys to Cloudflare Pages
 
-![open transmission playing déjà vu from bar 33: the playhead crosses the arrangement's 25 rows of clips, with notes and waveforms inside them, and the mixer's meters move; insert 80, the kick, is opened, showing its chain and a piano roll of its notes; then it's soloed, the line above the arrangement changes to "the stems: soloed kick" and every other insert in the mixer goes quiet](docs/open-transmission.webp)
+![open transmission playing déjà vu from bar 33, laid out as FL Studio is: the playhead crosses the playlist's tracks of clips, with notes and waveforms inside them; insert 80, the kick, is opened, its clips lit, its chain of ten plugins on the left and its notes in the piano roll; the scopes and the mixer's meters move with the music](docs/open-transmission.webp)
 
 Readers for FL Studio's `.flp` files already exist, for browsers and Node: dawparse, @xiaoxianthis/jsflp, ts-flp and
 FLTools among them. None of them plays one. Open transmission opens a released song's own project and plays the song
@@ -20,7 +20,7 @@ Try it with
 [everything but the drums](https://transmission.ghillie.wiki/deja-vu?t=33.1&mute=114) or
 [bars 33 to 40 on a loop](https://transmission.ghillie.wiki/deja-vu?t=33.1&loop=33-40).
 
-**Status:** déjà vu is the first transmission, and mud follows. It's tested in Edge and Chrome (the codec's seams in
+**Status:** two transmissions so far, [déjà vu](https://transmission.ghillie.wiki/deja-vu) and [mud](https://transmission.ghillie.wiki/mud), both on [the front page](https://transmission.ghillie.wiki). It's tested in Edge and Chrome (the codec's seams in
 Firefox too); Safari and iOS haven't been tried yet.
 
 ## What it shows
