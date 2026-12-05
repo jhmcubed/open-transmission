@@ -2,6 +2,10 @@
 
 **A ghillie song's FL Studio project, played in the browser.**
 
+**[▶ Open it live: transmission.ghillie.wiki/deja-vu](https://transmission.ghillie.wiki/deja-vu)** · React 19 · TypeScript · Web Audio and AudioWorklet · canvas · 129 tests (Vitest, Testing Library) · CI tests the built site in headless Chrome before it deploys to Cloudflare Pages
+
+![open transmission playing déjà vu from bar 33: the playhead crosses the arrangement's 25 rows of clips, with notes and waveforms inside them, and the mixer's meters move; insert 80, the kick, is opened, showing its chain and a piano roll of its notes; then it's soloed, the line above the arrangement changes to "the stems: soloed kick" and every other insert in the mixer goes quiet](docs/open-transmission.webp)
+
 Readers for FL Studio's `.flp` files already exist, for browsers and Node: dawparse, @xiaoxianthis/jsflp, ts-flp and
 FLTools among them. None of them plays one. Open transmission opens a released song's own project and plays the song
 through it. The arrangement is drawn from the `.flp` in time with the release. Every mixer insert can be soloed,
@@ -9,14 +13,12 @@ muted, turned up or down and panned, from the stem FL rendered for it, and openi
 drum, one hit of it alone. The reader is ghillie's own, written for his projects and checked against every one of
 them. In ghillie's lore it's a transmission, declassified.
 
-**[transmission.ghillie.wiki/deja-vu](https://transmission.ghillie.wiki/deja-vu)**. Try it with
+Try it with
 [the kick opened](https://transmission.ghillie.wiki/deja-vu?t=33.1&i=80),
 [the drums alone](https://transmission.ghillie.wiki/deja-vu?t=33.1&solo=114),
 [the vocals alone](https://transmission.ghillie.wiki/deja-vu?t=33.1&solo=78),
 [everything but the drums](https://transmission.ghillie.wiki/deja-vu?t=33.1&mute=114) or
 [bars 33 to 40 on a loop](https://transmission.ghillie.wiki/deja-vu?t=33.1&loop=33-40).
-
-![open transmission playing déjà vu from bar 33: the playhead crosses the arrangement's 25 rows of clips, with notes and waveforms inside them, and the mixer's meters move; insert 80, the kick, is opened, showing its chain and a piano roll of its notes; then it's soloed, the line above the arrangement changes to "the stems: soloed kick" and every other insert in the mixer goes quiet](docs/open-transmission.webp)
 
 **Status:** déjà vu is the first transmission, and mud follows. It's tested in Edge and Chrome (the codec's seams in
 Firefox too); Safari and iOS haven't been tried yet.
