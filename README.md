@@ -2,7 +2,7 @@
 
 **A ghillie song's FL Studio project, played in the browser.**
 
-**[▶ Open it live: transmission.ghillie.wiki/deja-vu](https://transmission.ghillie.wiki/deja-vu)** · React 19 · TypeScript · Web Audio and AudioWorklet · canvas · 129 tests (Vitest, Testing Library) · CI tests the built site in headless Chrome before it deploys to Cloudflare Pages
+**[▶ Open it live: transmission.ghillie.wiki/deja-vu](https://transmission.ghillie.wiki/deja-vu)** · React 19 · TypeScript · Web Audio and AudioWorklet · canvas · 133 tests (Vitest, Testing Library) · CI tests the built site in headless Chrome before it deploys to Cloudflare Pages
 
 ![open transmission playing déjà vu from bar 33: the playhead crosses the arrangement's 25 rows of clips, with notes and waveforms inside them, and the mixer's meters move; insert 80, the kick, is opened, showing its chain and a piano roll of its notes; then it's soloed, the line above the arrangement changes to "the stems: soloed kick" and every other insert in the mixer goes quiet](docs/open-transmission.webp)
 
@@ -113,7 +113,10 @@ Firefox too); Safari and iOS haven't been tried yet.
   rendering the sound again), and `npm run upload` puts every one made on the media site.
 - **The page** ([`src/views`](src/views)). A transmission opens at its own address, and only the arrangement, the
   mixer and the waveforms in view are fetched to draw it. The timeline's store holds the playhead and the view, and
-  moving either redraws canvases without a React render.
+  moving either redraws canvases without a React render. The front page
+  ([`src/views/Front.tsx`](src/views/Front.tsx)) plays one transmission after the other, silently: its own playlist
+  drawn by the same lanes, from its loudest bars, and its stems' meters under it from the levels transmit measured,
+  with a link that opens the song at the bar on screen to hear it.
 - **The sound on one clock** ([`src/audio`](src/audio)). The release plays in segments cut on bar lines, each with a
   quarter second of overlap, scheduled on one Web Audio clock two seconds ahead and fetched fifteen ahead. Each seam
   is a 5 ms crossfade in the middle of the overlap. Where this browser's decoder puts audio early or late is measured
