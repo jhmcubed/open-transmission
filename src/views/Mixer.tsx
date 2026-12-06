@@ -112,7 +112,9 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
   }, [open]);
 
   return (
-    <nav className="mixer" aria-label="the mixer" onPointerEnter={onTouch} onFocus={onTouch}>
+    // (right-click means solo here, as in FL: the browser's own menu never opens over the mixer, so a near miss of a
+    // light doesn't put it in the way)
+    <nav className="mixer" aria-label="the mixer" onPointerEnter={onTouch} onFocus={onTouch} onContextMenu={(e) => e.preventDefault()}>
       <ol ref={row} aria-label="inserts, in FL's order">
         {strips.map((i) => {
           const solo = !!mix?.solo.includes(i.index), mute = !!mix?.mute.includes(i.index);
@@ -150,7 +152,11 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
                 <span className="n">{i.index === 0 ? "M" : i.index}</span> <span className="name">{i.name}</span>
                 {i.stem && <span className="stem" title="has a stem of its own">✼</span>}
               </button>
-              <span className="sm">
+              <span
+                className="sm"
+                // (a right-click anywhere on the switches' row solos, so it needn't land on the light itself)
+                onContextMenu={can && !send ? () => onMix?.("solo", i.index) : undefined}
+              >
                 {can && (
                   <>
                     {send ? (
@@ -165,6 +171,7 @@ export const Mixer = memo(function Mixer({ song, open, onOpen, metered, mix, mix
                       onClick={muteClick}
                       onContextMenu={(e) => {
                         e.preventDefault();
+                        e.stopPropagation();
                         onMix?.("solo", i.index);
                       }}
                     />

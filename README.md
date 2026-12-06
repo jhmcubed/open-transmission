@@ -2,7 +2,7 @@
 
 **A ghillie song's FL Studio project, played in the browser.**
 
-**[▶ Open it live: transmission.ghillie.wiki/deja-vu](https://transmission.ghillie.wiki/deja-vu)** · React 19 · TypeScript · Web Audio and AudioWorklet · canvas · 133 tests (Vitest, Testing Library) · CI tests the built site in headless Chrome before it deploys to Cloudflare Pages
+**[▶ Open it live: transmission.ghillie.wiki/deja-vu](https://transmission.ghillie.wiki/deja-vu)** · React 19 · TypeScript · Web Audio and AudioWorklet · canvas · 134 tests (Vitest, Testing Library) · CI tests the built site in headless Chrome before it deploys to Cloudflare Pages
 
 ![open transmission playing déjà vu from bar 33, laid out as FL Studio is: the playhead crosses the playlist's tracks of clips, with notes and waveforms inside them; insert 80, the kick, is opened, its clips lit, its chain of ten plugins on the left and its notes in the piano roll; the scopes and the mixer's meters move with the music](docs/open-transmission.webp)
 

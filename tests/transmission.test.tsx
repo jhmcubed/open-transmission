@@ -527,6 +527,24 @@ describe("playing", () => {
     await waitFor(() => expect(places.at(-1)!.mix).toEqual({ solo: [], mute: [] }));
   });
 
+  it("solos on a right-click near the light, and never opens the browser's menu over the mixer", async () => {
+    const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
+    globalThis.fetch = madeUpFetch(MEDIA);
+    const clock = clockOf(tx.song);
+    render(<TransmissionView tx={tx} initial={readPlace(clock, `/${ROUTE}`, "")} onPlace={() => {}} player={new FakePlayer()} />);
+    const light = screen.getByRole("button", { name: "mute snare" });
+    // a near miss: the switches' row around the light, not the light itself
+    const missed = fireEvent.contextMenu(light.parentElement!);
+    expect(missed).toBe(false); // (the browser's menu stopped)
+    expect(screen.getByRole("button", { name: "solo snare" })).toHaveAttribute("aria-pressed", "true");
+    // the light itself, again: solo off, and still no menu
+    expect(fireEvent.contextMenu(light)).toBe(false);
+    expect(screen.getByRole("button", { name: "solo snare" })).toHaveAttribute("aria-pressed", "false");
+    // anywhere else on the mixer: no menu, and nothing soloed
+    expect(fireEvent.contextMenu(screen.getByRole("button", { name: /^4 bass/ }))).toBe(false);
+    expect(screen.getByRole("button", { name: "solo bass" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("opens with the solo and the mute in its address (an insert that isn't there dropped)", async () => {
     const tx = await loadTransmission(ROUTE, MEDIA, madeUpFetch(MEDIA));
     const clock = clockOf(tx.song);
