@@ -5,6 +5,7 @@ import { fallen, loadMeters, type Meters } from "../audio/meters";
 import { loadTransmission, readPeaks, TRANSMISSIONS, type Peaks, type Transmission } from "../transmission/load";
 import { barsBeats, clockOf, clockTime, grid, rgb, seconds, type Clock } from "../transmission/model";
 import { trackLanes, type PeaksSource } from "./lanes";
+import { useFlMouse, useTipInside } from "./playlist";
 
 /**
  * The front page: what a transmission is, and one playing. The transmission's own project, drawn as the page draws it
@@ -112,7 +113,7 @@ export function Front({ get, media, status }: { get: typeof fetch; media: string
           {r ? <Facts r={r} /> : null}
         </div>
         {r ? (
-          <Playing key={route} r={r} get={get} onDone={held ? null : next} />
+          <Playing key={route} r={r} get={get} onDone={held ? null : next} onTouch={() => setHeld(true)} />
         ) : (
           <div className="monitor-wait" role="status">
             {got === "failed" ? `${route} didn't come through. open it below.` : `receiving ${route}…`}
@@ -154,7 +155,7 @@ export function Front({ get, media, status }: { get: typeof fetch; media: string
         plain language: a ghillie song's FL Studio project, opened in the browser. the song plays in time with its own arrangement; solo or mute any mixer insert, and open
         one to see its plugins and its notes.
       </p>
-      <p className="built dim">its own .flp reader ✼ react 19 ✼ typescript ✼ web audio and an audioworklet ✼ canvas ✼ 133 tests</p>
+      <p className="built dim">its own .flp reader ✼ react 19 ✼ typescript ✼ web audio and an audioworklet ✼ canvas ✼ 134 tests</p>
       <p className="dim">
         <a href="https://github.com/jhmcubed/open-transmission">source</a> ✼ <a href="https://ghillie.wiki">ghillie.wiki</a>
       </p>
@@ -173,7 +174,7 @@ function Facts({ r }: { r: Received }) {
   );
 }
 
-function Playing({ r, get, onDone }: { r: Received; get: typeof fetch; onDone: (() => void) | null }) {
+function Playing({ r, get, onDone, onTouch }: { r: Received; get: typeof fetch; onDone: (() => void) | null; onTouch(): void }) {
   const { tx, clock } = r;
   const tl = useMemo(() => {
     const span = Math.min(clock.length, 24 * clock.barTicks);
@@ -216,6 +217,11 @@ function Playing({ r, get, onDone }: { r: Received; get: typeof fetch; onDone: (
     // eslint-disable-next-line react-hooks/exhaustive-deps -- (drawn: a batch of waveforms came, so the lanes draw again)
   }, [tx, clock, peaks, drawn]);
   const box = useRef<HTMLDivElement>(null);
+  // the playlist's mouse, as the song's own page has it (the wheel scrolls the tracks, ctrl zooms, shift moves along,
+  // the middle button drags), and its hover box kept inside; a hand on it keeps this transmission on the monitor
+  const arrangement = useRef<HTMLDivElement>(null);
+  useFlMouse(arrangement, tl);
+  useTipInside(arrangement);
   const done = useRef(onDone);
   done.current = onDone;
 
@@ -254,7 +260,7 @@ function Playing({ r, get, onDone }: { r: Received; get: typeof fetch; onDone: (
 
   return (
     <div className="monitor-live" ref={box}>
-      <div className="monitor-arrangement">
+      <div className="monitor-arrangement" ref={arrangement} onWheel={onTouch} onPointerDown={onTouch}>
         <Timeline
           tl={tl}
           lanes={lanes}
