@@ -142,6 +142,10 @@ Firefox too); Safari and iOS haven't been tried yet.
 - **The timeline** is its own package: [`jhmcubed/timeline`](https://github.com/jhmcubed/timeline), the engine that
   came out of [Debrief](https://github.com/jhmcubed/debrief), so both use one. It's one store for the playhead and
   the view, canvas lanes, zoom, pan and keys.
+- **The cursor and the right-click menu** are ghillie.wiki's field kit, shared by every site of his:
+  [`public/field-kit.js`](public/field-kit.js) is a copy of [jhmcubed/ghillie](https://github.com/jhmcubed/ghillie)'s
+  `public/field-kit.js` (copy it again when that one changes), with this site's own menu set in `index.html`. The
+  mixer's own right-click (solo) comes first.
 - **The stack:** React 19, TypeScript (strict), Vite, Vitest and Testing Library, Web Audio and an AudioWorklet.
   GitHub Actions checks every push, including the built site in a headless browser, and Cloudflare Pages deploys
   `main` to [transmission.ghillie.wiki](https://transmission.ghillie.wiki) (also open-transmission.pages.dev). The
