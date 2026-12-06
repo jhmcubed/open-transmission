@@ -18,5 +18,23 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!-- the ecosystem's cursor and right-click menu: ghillie.wiki's field kit (a copy of jhmcubed/ghillie's
+         public/field-kit.js), with this site's own menu: ghillie.wiki's paths aren't here. The mixer's right-click
+         (solo) stops it first. -->
+    <script>
+      window.GHILLIE_FIELD_KIT = {
+        title: "✼ open transmission ✼",
+        menu: function (e, kit) {
+          var sel = String(getSelection() || "").trim(), link = e.target.closest && e.target.closest("a[href]"), items = [];
+          if (sel) items.push(["copy the selection", function () { kit.copy(sel, "copied"); }]);
+          if (link) items.push(["open in a new window", function () { window.open(link.href, "_blank", "noopener"); }], ["copy this path", function () { kit.copy(link.href, "path copied"); }]);
+          items.push(["copy these coordinates", function () { kit.copy(location.href, "coordinates copied"); }], null);
+          items.push(["release a firefly", function () { kit.release(e.clientX, e.clientY); }], ["release the swarm", kit.swarm], ["send a signal", function () { kit.signal(e.clientX, e.clientY); }], ["read a field note", kit.note]);
+          items.push(null, ["back to ghillie.wiki", function () { location.href = "https://ghillie.wiki"; }]);
+          return items;
+        },
+      };
+    </script>
+    <script src="/field-kit.js" defer></script>
   </body>
 </html>
