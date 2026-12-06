@@ -320,7 +320,7 @@ function Strips({ r, tl }: { r: Received; tl: TL }) {
         ctx.fillRect(x, 0, sw, h);
         // the meter, along the strip's right edge
         const mh = (h - 14) * shownLv[k], mw = Math.max(3, Math.min(6, sw * 0.28));
-        ctx.fillStyle = shownLv[k] > 0.9 ? "#ff69b4" : "#b9ff00";
+        ctx.fillStyle = "#b9ff00"; // (lime, as the mixer's own meters: a full one is a loud stem at 0 dBFS, not a clip)
         ctx.fillRect(x + sw - mw - 1, h - mh, mw, mh);
         ctx.fillStyle = "rgba(255,255,255,0.45)";
         ctx.textAlign = "center";
